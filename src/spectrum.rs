@@ -1,0 +1,541 @@
+//! Steer a photon around the wall of a circular accelerator. The camera follows
+//! the rider's roll, so increasing the lane always turns the craft to the right.
+use crate::prelude::*;
+
+mod pilot;
+mod tunnel;
+
+const STEP: f32 = TAU / 16.0;
+const PLANE: f32 = -6.20;
+const ORBIT: f32 = 2.55;
+const GATE: u32 = 1;
+const HALF: u32 = 2;
+const GAP: f32 = 2.40;
+// Include the full 190 ms exhaust curve at the 120 Hz replay rate.
+const TAIL: usize = 25;
+const INK: u32 = 0x101337;
+const ICE: u32 = 0x71fbff;
+const GOLD: u32 = 0xffd14a;
+const RED: u32 = 0xff3158;
+const MINT: u32 = 0x7dffbc;
+const WHITE: u32 = 0xfffce3;
+const BANDS: [u32; 7] = [
+    0xff568e, 0xff9b36, 0xff493f, 0xffea78, 0xb286ff, 0x55e4ff, 0x79ff99,
+];
+const SPECTRUM: [u32; 7] = [
+    0xff4d64, 0xff9238, 0xffe452, 0x5df78f, 0x48e7ff, 0x629bff, 0xc378ff,
+];
+
+/// Signed distance via the shorter arc. Keep the unwrapped position for the
+/// chase camera and exhaust history, even when crossing the 15 -> 0 seam.
+fn delta(from: f32, to: f32) -> f32 {
+    (to - from + 8.0).rem_euclid(16.0) - 8.0
+}
+
+fn smooth(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn radial(lane: f32) -> Vec3 {
+    let (x, y) = (lane * STEP).sin_cos();
+    vec3(x, -y, 0.0)
+}
+
+// Timing follows the sung names, including the two call-and-response runs.
+// Between names, sweep from long to short waves on the indicated lyric.
+fn band(t: f32) -> usize {
+    let sweep = |start: f32, len: f32| ((t - start) * 7.0 / len).min(6.0) as usize;
+    let call = |s: f32| [0.47, 3.5, 4.75, 6.64, 7.6, 8.06].partition_point(|&v| v <= s);
+    match t {
+        ..11.8 => 3,
+        ..15.43 => 0,
+        ..19.41 => 1,
+        ..23.19 => 2,
+        ..38.29 => 3,
+        ..41.81 => sweep(38.29, 3.52),
+        ..47.90 => sweep(41.81, 6.09),
+        ..57.81 => call(t - 47.90),
+        ..61.65 => sweep(57.81, 3.84),
+        ..64.93 => sweep(61.65, 3.28),
+        ..68.69 => 3,
+        ..72.29 => 4,
+        ..76.24 => 5,
+        ..79.37 => 6,
+        ..82.81 => 3,
+        ..86.58 => 0,
+        ..88.33 => 6,
+        ..93.64 => 3,
+        ..98.41 => sweep(93.64, 4.77),
+        ..104.05 => sweep(98.41, 5.64),
+        ..114.01 => call(t - 104.05),
+        ..119.09 => sweep(114.01, 5.08),
+        ..123.89 => sweep(119.09, 4.8),
+        ..140.85 => 3,
+        ..141.76 => sweep(140.85, 0.91),
+        ..144.96 => 6,
+        _ => 3,
+    }
+}
+
+fn hue(t: f32, index: usize) -> u32 {
+    // Match the sung sequence of visible colors, then scatter the rainbow.
+    match t {
+        27.50..28.62 => SPECTRUM[0],
+        28.62..29.32 => SPECTRUM[1],
+        29.32..30.24 => SPECTRUM[2],
+        30.24..31.36 => SPECTRUM[3],
+        31.36..32.315 => SPECTRUM[5],
+        32.315..35.17 => SPECTRUM[6],
+        _ if band(t) == 3 => SPECTRUM[index % 7],
+        _ => BANDS[band(t)],
+    }
+}
+
+#[derive(Default)]
+struct Steering {
+    lane: f32,
+    goal: f32,
+    held: i8,
+    elapsed: f32,
+}
+
+impl Steering {
+    fn input(&mut self, digital: i8, stick: f32, dt: f32) {
+        // A short press moves exactly one lane. After that the same press
+        // becomes a continuous carve, fast enough for a four-lane reversal.
+        if digital != 0 {
+            if self.held != digital {
+                self.goal = self.lane.round() + digital as f32;
+                self.elapsed = 0.0;
+            }
+            let before = (self.elapsed - 0.12).max(0.0);
+            self.elapsed += dt;
+            let after = (self.elapsed - 0.12).max(0.0);
+            self.goal += digital as f32 * 13.0 * (after - before);
+        } else if stick.abs() > 0.10 {
+            self.goal += stick * dt * 14.0;
+        } else {
+            self.goal = self.goal.round();
+        }
+        self.held = digital;
+        self.lane += (self.goal - self.lane).clamp(-17.0 * dt, 17.0 * dt);
+    }
+
+    fn demo(&mut self, notes: &[Note], t: f32) {
+        let i = notes.partition_point(|n| n.t <= t);
+        let Some(first) = notes.first() else { return };
+        let a = notes[i.saturating_sub(1)];
+        let b = notes.get(i).copied().unwrap_or(a);
+        let u = smooth((t - a.t) / (b.t - a.t).max(0.001));
+        let target = if i == 0 {
+            first.lane as f32
+        } else {
+            a.lane as f32 + delta(a.lane as f32, b.lane as f32) * u
+        };
+        self.lane += delta(self.lane, target);
+        self.goal = self.lane;
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Contact {
+    when: f32,
+    lane: f32,
+    gate_lane: f32,
+    color: u32,
+    perfect: bool,
+    missed: bool,
+    gate: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Trace {
+    time: f32,
+    lane: f32,
+}
+
+/// Closest approach during the part of this frame inside the timing window.
+/// Sampling just at frame end would lose fast sweeps on a busy device.
+fn error(note: Note, window: f32, a: Trace, b: Trace) -> f32 {
+    let at = |t: f32| {
+        let fraction = ((t - a.time) / (b.time - a.time).max(0.0001)).clamp(0.0, 1.0);
+        a.lane + fraction * (b.lane - a.lane)
+    };
+    let from = at(note.t - window);
+    let to = at(note.t + window);
+    let edge = delta(from, note.lane as f32);
+    (edge - edge.clamp((to - from).min(0.0), (to - from).max(0.0))).abs()
+}
+
+pub struct Game {
+    steering: Steering,
+    camera: f32,
+    lean: f32,
+    next: usize,
+    closest: f32,
+    traces: [Trace; TAIL],
+    contacts: [Option<Contact>; 3],
+    first_gate: f32,
+    boost: f32,
+}
+
+impl Game {
+    pub fn new(song: &Song) -> Self {
+        Self {
+            steering: Steering::default(),
+            camera: 0.0,
+            lean: 0.0,
+            next: 0,
+            closest: f32::INFINITY,
+            traces: [Trace::default(); TAIL],
+            contacts: [None; 3],
+            first_gate: song
+                .notes
+                .iter()
+                .find(|n| n.flags & GATE != 0)
+                .map_or(f32::INFINITY, |n| n.t),
+            boost: 0.0,
+        }
+    }
+
+    pub fn update(&mut self, f: &Frame, pad: &Pad, run: &mut Run) {
+        let prior = self.traces[0];
+        if f.auto {
+            self.steering.demo(&f.song.notes, f.t);
+        } else {
+            let pressed = |k| (pad.down(k) || pad.hit(k)) as i8;
+            self.steering
+                .input(pressed(Key::Right) - pressed(Key::Left), pad.stick, f.dt);
+        }
+        let lane = self.steering.lane;
+        self.camera += (lane - self.camera) * (1.0 - (-18.0 * f.dt).exp());
+        let turn = ((lane - prior.lane) / (f.dt.max(0.001) * 12.0)).clamp(-1.0, 1.0);
+        self.lean += (turn - self.lean) * (1.0 - (-12.0 * f.dt).exp());
+        self.traces.rotate_right(1);
+        self.traces[0] = Trace { time: f.t, lane };
+        self.boost +=
+            ((run.combo as f32 / 20.0).min(1.0) - self.boost) * (1.0 - (-4.5 * f.dt).exp());
+
+        while let Some(&note) = f.song.notes.get(self.next) {
+            let gate = note.flags & GATE != 0;
+            let intro = note.t < 12.585;
+            let window = if gate {
+                0.0
+            } else if intro {
+                0.10
+            } else {
+                0.078
+            };
+            if f.t < note.t - window {
+                break;
+            }
+            self.closest = self.closest.min(error(note, window, prior, self.traces[0]));
+            let perfect = self.closest <= if gate { GAP - 0.2 } else { 0.51 };
+            if f.t < note.t || (!perfect && f.t < note.t + window) {
+                break;
+            }
+            let missed = !perfect && (gate || self.closest > if intro { 1.40 } else { 1.10 });
+            let (grade, points, change) = if missed {
+                (
+                    Grade::Miss,
+                    0,
+                    if gate {
+                        -0.11
+                    } else if intro {
+                        -0.035
+                    } else {
+                        -0.055
+                    },
+                )
+            } else if gate {
+                (Grade::Perfect, 500, 0.04)
+            } else if perfect {
+                (Grade::Perfect, 300, 0.020)
+            } else {
+                (Grade::Good, 120, 0.011)
+            };
+            let tone = if gate { 3 } else { (note.lane / 2) as u8 % 4 };
+            run.judge(grade, points, change, tone);
+            self.contacts.rotate_right(1);
+            self.contacts[0] = Some(Contact {
+                when: f.t,
+                lane: if gate { lane } else { note.lane as f32 },
+                gate_lane: note.lane as f32,
+                color: if missed {
+                    RED
+                } else if gate {
+                    MINT
+                } else {
+                    hue(note.t, self.next)
+                },
+                perfect,
+                missed,
+                gate,
+            });
+            self.next += 1;
+            self.closest = f32::INFINITY;
+        }
+    }
+
+    pub fn draw(&self, f: &Frame, b: &mut Batch, run: &Run) {
+        let field = tunnel::Field::new(self, f, run);
+        field.draw(b, self, f, run);
+
+        let ending = smooth((f.t - 148.4) * 0.65);
+        let last = self.contacts[0];
+        let cheer = last.map_or(0.0, |c| {
+            if c.perfect {
+                1.0 - smooth((f.t - c.when) / 0.31)
+            } else {
+                0.0
+            }
+        });
+        let look = f.song.notes.get(self.next).map_or(0.0, |note| {
+            (delta(self.steering.lane, note.lane as f32) * 0.6).clamp(-1.0, 1.0)
+        });
+        let roll = (self.steering.lane - self.camera) * STEP;
+        let orbit = ORBIT - 1.10 * ending - 0.065 * f.pulse - 0.10 * run.impact;
+        let center = vec3(0.0, 0.04 * (f.t * 4.0).sin(), PLANE)
+            + radial(self.steering.lane - self.camera) * orbit;
+        let rot =
+            Quat::from_rotation_z(roll - 0.46 * self.lean + 0.25 * run.hurt * (f.t * 49.0).sin())
+                * Quat::from_rotation_y(0.24 * self.lean)
+                * Quat::from_rotation_x(-0.15 + 0.15 * cheer);
+        let size = 0.89 + 0.36 * ending + 0.03 * run.impact;
+        let jets = [-1.0, 1.0].map(|s| center + rot * vec3(0.888 * s, -0.645, 0.456) * size);
+        field.trails(b, self, f, jets);
+        pilot::draw(
+            b,
+            center,
+            size,
+            rot,
+            pilot::Pose {
+                time: f.t,
+                look,
+                lean: self.lean,
+                cheer,
+                hurt: run.hurt,
+                boost: self.boost,
+                wave: ending,
+            },
+        );
+    }
+
+    pub fn hud(&self, f: &Frame, ui: &Ui, _run: &Run) {
+        if f.t > 149.0 {
+            return;
+        }
+        let band = band(f.t);
+        let color = BANDS[band];
+        let name = if f.t < 11.8 {
+            if f.zh {
+                "电磁波谱"
+            } else {
+                "SPECTRUM"
+            }
+        } else if f.zh {
+            [
+                "无线电波",
+                "微波",
+                "红外线",
+                "可见光",
+                "紫外线",
+                "X 射线",
+                "伽马射线",
+            ][band]
+        } else {
+            [
+                "RADIO",
+                "MICROWAVE",
+                "INFRARED",
+                "VISIBLE",
+                "UV",
+                "X-RAY",
+                "GAMMA",
+            ][band]
+        };
+        // A compact oscilloscope. With the same time axis, more cycles
+        // correspond to higher frequency. These are illustrative, not to scale.
+        ui.rect(14.0, 67.0, 118.0, 54.0, 14.0, INK);
+        ui.text(73.0, 72.0, 16.0, name, WHITE);
+        let point = |i: usize| {
+            let u = i as f32 / 56.0;
+            let phase = TAU * ((1 + band) as f32 * u - f.beat * 0.5);
+            vec2(24.0 + u * 98.0, 100.0 + phase.sin() * (5.0 + f.pulse * 2.0))
+        };
+        for i in 0..56 {
+            let (a, b) = (point(i), point(i + 1));
+            ui.line(
+                a.x,
+                a.y,
+                b.x,
+                b.y,
+                2.2,
+                if band == 3 { SPECTRUM[i / 8] } else { color },
+            );
+        }
+        for (i, &c) in BANDS.iter().enumerate() {
+            let active = i == band || f.t < 11.8;
+            ui.rect(
+                26.0 + i as f32 * 14.0,
+                112.0,
+                10.0,
+                3.5,
+                1.5,
+                if active { c } else { mix(INK, c, 0.32) },
+            );
+        }
+
+        if (0.3..3.70).contains(&(self.first_gate - f.t)) {
+            ui.rect(443.0, 72.0, 183.0, 32.0, 16.0, INK);
+            ui.text(
+                534.0,
+                78.0,
+                17.0,
+                if f.zh {
+                    "穿过闸门缺口"
+                } else {
+                    "AIM FOR THE GAP"
+                },
+                MINT,
+            );
+        }
+        let Some(note) = f.song.notes.get(self.next) else {
+            return;
+        };
+        let distance = delta(self.steering.lane, note.lane as f32);
+        let gate = note.flags & GATE != 0;
+        if distance.abs() <= if gate { GAP - 0.2 } else { 0.55 } {
+            return;
+        }
+        // The number of chevrons indicates one, two, or three-plus lanes.
+        // Stop asking the player to steer once they are clear of a gate.
+        let side = distance.signum();
+        let color = if gate { MINT } else { GOLD };
+        let count = distance.abs().round().clamp(1.0, 3.0) as i32;
+        for (width, c) in [(12.0, INK), (6.0, color)] {
+            for i in 0..count {
+                let x = 320.0 + side * (128.0 + 15.5 * i as f32 + 4.0 * f.pulse);
+                ui.disc(x + side * 9.5, 344.0, width * 0.5, c);
+                for y in [-11.0, 11.0] {
+                    ui.line(x, 344.0 + y, x + side * 9.5, 344.0, width, c);
+                    ui.disc(x, 344.0 + y, width * 0.5, c);
+                }
+            }
+        }
+    }
+}
+
+pub fn mascot(b: &mut Batch, center: Vec3, size: f32, time: f32) {
+    let rot = Quat::from_rotation_z(0.08 * (time * 2.6).sin() - 0.08)
+        * Quat::from_rotation_y(0.20 * (time * 1.9).sin())
+        * Quat::from_rotation_x(-0.12);
+    pilot::draw(
+        b,
+        center,
+        size,
+        rot,
+        pilot::Pose {
+            time,
+            look: 0.35 * time.sin(),
+            lean: 0.13,
+            cheer: 0.0,
+            hurt: 0.0,
+            boost: 0.7,
+            wave: 1.0,
+        },
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn takes_short_route_and_detects_crossings_on_both_sides_of_the_seam() {
+        assert_eq!(delta(15.0, 1.0), 2.0);
+        assert_eq!(delta(1.0, 15.0), -2.0);
+        let note = Note {
+            t: 1.0,
+            lane: 0,
+            flags: 0,
+        };
+        let a = Trace {
+            time: 0.95,
+            lane: 15.0,
+        };
+        let b = Trace {
+            time: 1.05,
+            lane: 17.0,
+        };
+        assert!(error(note, 0.0, a, b) < 0.001);
+        assert!(error(note, 0.08, a, b) < 0.001);
+        let late = Trace {
+            time: 1.20,
+            lane: 17.0,
+        };
+        assert!(error(note, 0.0, a, late) > 0.55);
+    }
+
+    #[test]
+    fn tap_and_hold_are_consistent_across_device_frame_rates() {
+        for fps in [30, 60, 120] {
+            let mut steering = Steering::default();
+            let dt = 1.0 / fps as f32;
+            steering.input(-1, -1.0, dt);
+            for _ in 0..fps / 5 {
+                steering.input(0, 0.0, dt);
+            }
+            assert_eq!(steering.lane, -1.0);
+            for _ in 0..fps / 3 {
+                steering.input(1, 1.0, dt);
+            }
+            for _ in 0..fps / 5 {
+                steering.input(0, 0.0, dt);
+            }
+            assert_eq!(steering.lane, 3.0);
+        }
+    }
+
+    #[test]
+    fn every_star_and_gate_is_reachable_with_the_d_pad() {
+        let song = crate::game::Track::Spectrum.load();
+        for hz in [30.0, 60.0, 120.0] {
+            let mut game = Game::new(&song);
+            let mut run = Run::default();
+            let mut wait_until = 0.0;
+            for frame in 1..=(song.duration * hz) as usize {
+                let Some(note) = song.notes.get(game.next) else {
+                    break;
+                };
+                let t = frame as f32 / hz;
+                let dir = delta(game.steering.lane, note.lane as f32);
+                // Follow the next arrow with a short delay after each pickup.
+                let pad = if t < wait_until || dir.abs() <= 0.50 {
+                    Pad::default()
+                } else {
+                    Pad::press(&[if dir < 0.0 { Key::Left } else { Key::Right }])
+                };
+                let f = song.frame(t, 1.0 / hz, false, false);
+                let index = game.next;
+                game.update(&f, &pad, &mut run);
+                if game.next != index {
+                    wait_until = t + 0.060;
+                }
+            }
+            assert_eq!(run.perfect as usize, song.notes.len(), "{hz} Hz");
+            assert_eq!(run.misses, 0);
+        }
+    }
+
+    #[test]
+    fn band_sequence_follows_the_sung_names() {
+        for times in [
+            [12.1, 15.6, 19.7, 23.4, 69.0, 72.5, 76.5],
+            [104.1, 104.7, 107.9, 109.0, 110.9, 111.8, 112.3],
+        ] {
+            assert_eq!(times.map(band), [0, 1, 2, 3, 4, 5, 6]);
+        }
+    }
+}

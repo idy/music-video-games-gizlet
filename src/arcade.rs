@@ -1,0 +1,111 @@
+use crate::{game::*, matter, penguin, spectrum, stage::Batch, ui::Ui};
+use glam::Vec3;
+
+pub enum Mode {
+    Matter(matter::Game),
+    Spectrum(spectrum::Game),
+    Penguin(penguin::Game),
+}
+pub struct Session {
+    pub id: Track,
+    pub run: Run,
+    pub t: f32,
+    mode: Mode,
+    pub demo: bool,
+}
+impl Session {
+    pub fn new(id: Track, song: &Song, demo: bool) -> Self {
+        Self {
+            id,
+            run: Run::default(),
+            t: 0.,
+            demo,
+            mode: match id {
+                Track::Matter => Mode::Matter(matter::Game::new(song)),
+                Track::Spectrum => Mode::Spectrum(spectrum::Game::new(song)),
+                Track::Penguin => Mode::Penguin(penguin::Game::new(song)),
+            },
+        }
+    }
+    pub fn advance(&mut self, to: f32, song: &Song, pad: &Pad, zh: bool) {
+        let t = to.max(self.t);
+        let dt = t - self.t;
+        self.run.tick(dt);
+        let f = song.frame(t, dt, zh, self.demo);
+        match &mut self.mode {
+            Mode::Matter(g) => g.update(&f, pad, &mut self.run),
+            Mode::Spectrum(g) => g.update(&f, pad, &mut self.run),
+            Mode::Penguin(g) => g.update(&f, pad, &mut self.run),
+        }
+        self.t = t;
+    }
+    pub fn render(&self, song: &Song, zh: bool, b: &mut Batch, ui: &Ui) -> usize {
+        let f = song.frame(self.t, 0., zh, self.demo);
+        let run = &self.run;
+        match &self.mode {
+            Mode::Matter(g) => g.draw(&f, b, run),
+            Mode::Spectrum(g) => g.draw(&f, b, run),
+            Mode::Penguin(g) => g.draw(&f, b, run),
+        }
+        let tris = b.triangles();
+        b.flush();
+        match &self.mode {
+            Mode::Matter(g) => g.hud(&f, ui, run),
+            Mode::Spectrum(g) => g.hud(&f, ui, run),
+            Mode::Penguin(g) => g.hud(&f, ui, run),
+        }
+        crate::hud::draw(&f, ui, self.id, run);
+        tris
+    }
+    pub fn seek_replay(&mut self, song: &Song, to: f32, zh: bool) {
+        debug_assert!(self.demo);
+        while self.t < to {
+            self.advance((self.t + 1. / 120.).min(to), song, &Pad::default(), zh);
+        }
+    }
+}
+pub fn mascot(b: &mut Batch, id: Track, p: Vec3, r: f32, t: f32) {
+    match id {
+        Track::Matter => matter::mascot(b, p, r, t),
+        Track::Spectrum => spectrum::mascot(b, p, r, t),
+        Track::Penguin => penguin::mascot(b, p, r, t),
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn perfect_runs_in_three_frame_budgets() {
+        for id in TRACKS {
+            let s = id.load();
+            for hz in [30., 60., 90.] {
+                let mut play = Session::new(id, &s, true);
+                for j in 0..=(hz * s.duration).ceil() as usize {
+                    play.advance(j as f32 / hz, &s, &Pad::default(), false);
+                    assert!(play.run.energy > 0.);
+                }
+                let r = &play.run;
+                assert_eq!(r.misses, 0, "{id:?} {hz}");
+                assert!(
+                    r.perfect + r.good >= s.notes.len() as u32,
+                    "{id:?} {hz} {}",
+                    r.perfect
+                );
+            }
+        }
+    }
+    #[test]
+    fn ignoring_the_music_loses() {
+        for id in TRACKS {
+            let s = id.load();
+            let mut play = Session::new(id, &s, false);
+            for j in 0..(s.duration * 60.) as usize {
+                play.advance(j as f32 / 60., &s, &Pad::default(), false);
+                if play.run.energy <= 0. {
+                    break;
+                }
+            }
+            assert!(play.run.energy <= 0., "{id:?}");
+        }
+    }
+}
