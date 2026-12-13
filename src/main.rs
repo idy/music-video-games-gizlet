@@ -1,9 +1,12 @@
-//! Pulse Parade · 音乐宇宙
+//! STEM Music Battle · 科学音乐对战
 mod app;
 mod arcade;
+mod atlas;
+mod battle;
 mod film;
 mod game;
 mod hud;
+mod library;
 mod lobby;
 mod matter;
 mod penguin;
@@ -28,7 +31,18 @@ const WEB: bool = cfg!(target_os = "emscripten");
 unsafe extern "C" {
     fn pulse_screen_pixels(axis: i32) -> i32;
     fn pulse_active() -> i32;
-    fn pulse_state(name: *const std::ffi::c_char, t: f32, score: u32, cursor: usize);
+    fn pulse_state(
+        name: *const std::ffi::c_char,
+        t: f32,
+        score: u32,
+        cursor: usize,
+        system: usize,
+        album: usize,
+        preview: i32,
+        preview_track: i32,
+        paused: i32,
+        preview_time: f32,
+    );
 }
 fn viewport() -> (i32, i32) {
     #[cfg(target_os = "emscripten")]
@@ -94,10 +108,41 @@ fn captures(app: &mut App, b: &mut Batch, ui: &Ui, requests: &str) {
         app.time = 0.41;
         app.age = 2.;
         app.session = Session::new(app.id(), &app.songs[app.save.album], true);
+        app.save.system = 0;
+        app.extra = None;
+        if matches!(
+            mode,
+            "system" | "battle" | "battleintro" | "victory" | "approach"
+        ) {
+            let index = std::env::var("PULSE_TRACK")
+                .ok()
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(3);
+            let lib = library::catalog();
+            app.save.system = lib
+                .systems
+                .iter()
+                .enumerate()
+                .skip(1)
+                .find(|(_, g)| g.tracks.contains(&index))
+                .unwrap()
+                .0;
+            app.save.album = index;
+            let track = library::chart(index).unwrap();
+            app.session = Session::duel(&track, index, true);
+            app.extra = Some(track);
+            if mode == "approach" {
+                app.age = step as f32 / 60.;
+            }
+        }
         let scene = film::REEL.into_iter().find(|s| s.name() == mode);
         app.screen = match mode {
             _ if scene.is_some() => Screen::Film,
-            "home" => Screen::Home,
+            "home" | "system" => Screen::Home,
+            "approach" => Screen::Warp,
+            "battle" => Screen::Play,
+            "battleintro" => Screen::Guide,
+            "victory" => Screen::Results,
             "guide" => Screen::Guide,
             "settings" => Screen::Settings,
             "pause" => Screen::Pause,
@@ -106,9 +151,13 @@ fn captures(app: &mut App, b: &mut Batch, ui: &Ui, requests: &str) {
             _ if id.is_some() => Screen::Play,
             _ => panic!("Unknown capture: {mode}"),
         };
-        let song = &app.songs[app.save.album];
-        if id.is_some() || matches!(app.screen, Screen::Pause | Screen::Results) {
-            let to = if id.is_some() {
+        let song = app
+            .extra
+            .as_ref()
+            .unwrap_or_else(|| &app.songs[app.save.album]);
+        if id.is_some() || mode == "battle" || matches!(app.screen, Screen::Pause | Screen::Results)
+        {
+            let to = if id.is_some() || mode == "battle" {
                 step as f32 / 60.
             } else if app.screen == Screen::Pause {
                 12.
@@ -125,7 +174,7 @@ fn captures(app: &mut App, b: &mut Batch, ui: &Ui, requests: &str) {
         if let Some(scene) = scene {
             film::draw(b, ui, scene, step as f32 / 60., app.save.zh, Some(6.7));
         } else if mode == "icon" || mode == "cover" {
-            lobby::cover(b, ui, mode == "icon");
+            atlas::cover(b, ui, mode == "icon");
         } else if app.screen == Screen::Play {
             let n = app.session.render(song, app.save.zh, b, ui);
             println!(
@@ -178,7 +227,7 @@ fn main() {
         } else {
             viewport()
         };
-        r::InitWindow(w, h, c"Pulse Parade".as_ptr());
+        r::InitWindow(w, h, c"STEM Music Battle".as_ptr());
         assert!(
             r::IsWindowReady() && r::rlGetShaderIdDefault() != 0,
             "Display unavailable"
@@ -250,6 +299,12 @@ fn main() {
                         },
                         app.session.run.score,
                         app.audio.stats().0,
+                        app.save.system,
+                        app.save.album,
+                        app.audio.auditioning().is_some() as i32,
+                        app.audio.auditioning().map_or(-1, |(i, _)| i as i32),
+                        app.audio.preview_paused() as i32,
+                        app.preview_time(),
                     );
                 }
                 unsafe {

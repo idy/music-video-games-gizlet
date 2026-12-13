@@ -2,11 +2,15 @@ addToLibrary({
   pulse_audio_ready(zh) { return globalThis.pulseAudioReady(zh) ? 1 : 0; },
   pulse_zh() { return navigator.language.startsWith("zh") ? 1 : 0; },
   pulse_active() { return globalThis.gizletInput.active() ? 1 : 0; },
-  pulse_state(name, time, score, cursor) {
+  pulse_state(name, time, score, cursor, system, album, preview, previewTrack, previewPaused, previewTime) {
     const game = Module.canvas;
+    game.dataset.system=String(system); game.dataset.album=String(album); game.dataset.preview=String(!!preview);
+    game.dataset.previewTrack = String(previewTrack);
+    if (previewTrack < 0 && game.dataset.screen === "Home") globalThis.pulseHideGate();
+    game.dataset.previewPaused = String(!!previewPaused); game.dataset.previewTime = String(previewTime);
     game.dataset.time = String(time); game.dataset.score = String(score); game.dataset.cursor = String(cursor);
     const value = UTF8ToString(name);
-    if (game.dataset.screen !== value) globalThis.pulseScreen(value, value === "Pause");
+    if (game.dataset.screen !== value) globalThis.pulseScreen(value, value === "Pause" || value === "Hold");
   },
   pulse_screen_pixels(axis) {
     const viewport = globalThis.gizletViewport;

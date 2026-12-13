@@ -72,7 +72,7 @@ impl Stream {
     }
 }
 
-fn shaders() -> u32 {
+fn shaders(menu: bool) -> u32 {
     let version = unsafe { r::rlGetVersion() };
     let (vs, fs) = if version == r::rlGlVersion::RL_OPENGL_ES_20 as i32 {
         (
@@ -91,7 +91,16 @@ fn shaders() -> u32 {
         )
     };
     let vert = CString::new(format!("{}{}", vs, include_str!("toy.vert"))).unwrap();
-    let frag = CString::new(format!("{}{}", fs, include_str!("toy.frag"))).unwrap();
+    let frag = CString::new(format!(
+        "{}{}",
+        fs,
+        if menu {
+            include_str!("planet.frag")
+        } else {
+            include_str!("toy.frag")
+        }
+    ))
+    .unwrap();
     let shader = unsafe { r::rlLoadShaderProgram(vert.as_ptr(), frag.as_ptr()) };
     assert!(
         shader != 0 && shader != unsafe { r::rlGetShaderIdDefault() },
@@ -110,6 +119,11 @@ pub struct Batch {
     frame: usize,
     buffers: [Stream; 4],
     shader: u32,
+    solar: u32,
+    solar_mvp: i32,
+    solar_eye: i32,
+    solar_time: i32,
+    clock: Option<f32>,
     mvp: i32,
     view: i32,
     ball_grid: [Vec3; 88],
@@ -117,7 +131,11 @@ pub struct Batch {
 }
 impl Batch {
     pub fn new() -> Self {
-        let shader = shaders();
+        let shader = shaders(false);
+        let solar = shaders(true);
+        let solar_mvp = unsafe { r::rlGetLocationUniform(solar, c"mvp".as_ptr()) };
+        let solar_eye = unsafe { r::rlGetLocationUniform(solar, c"eye".as_ptr()) };
+        let solar_time = unsafe { r::rlGetLocationUniform(solar, c"age".as_ptr()) };
         let mvp = unsafe { r::rlGetLocationUniform(shader, c"mvp".as_ptr()) };
         let view = unsafe { r::rlGetLocationUniform(shader, c"eye".as_ptr()) };
         let ball_grid = std::array::from_fn(|i| {
@@ -140,10 +158,43 @@ impl Batch {
             frame: 0,
             buffers: [Stream::default(); 4],
             shader,
+            solar,
+            solar_mvp,
+            solar_eye,
+            solar_time,
+            clock: None,
             mvp,
             view,
             ball_grid,
             circle,
+        }
+    }
+    pub fn globe(&mut self, p: Vec3, r: f32, hue: u32, seed: usize, time: f32, detailed: bool) {
+        self.clock = Some(time);
+        let steps = if detailed { 44 } else { 24 };
+        let mut previous = [vx(p, Vec3::Y, hue); 45];
+        let mut row = previous;
+        for y in 0..=steps / 2 {
+            let (yy, rr) = (PI * (2. * y as f32 / steps as f32 - 0.5)).sin_cos();
+            for (i, w) in row.iter_mut().enumerate().take(steps + 1) {
+                let (x, z) = (TAU * i as f32 / steps as f32).sin_cos();
+                let norm = vec3(x * rr, yy, z * rr);
+                *w = vx(p + r * norm, norm, hue);
+                w.col[3] = (seed % 200 + 5) as u8;
+            }
+            if y > 0 {
+                for x in 0..steps {
+                    self.v.extend([
+                        previous[x],
+                        row[x],
+                        row[x + 1],
+                        previous[x],
+                        row[x + 1],
+                        previous[x + 1],
+                    ]);
+                }
+            }
+            std::mem::swap(&mut row, &mut previous);
         }
     }
     pub fn camera(&mut self, eye: Vec3, target: Vec3, fovy: f32) {
@@ -371,10 +422,23 @@ impl Batch {
             };
             r::rlDisableBackfaceCulling();
             r::rlEnableDepthTest();
-            r::rlEnableShader(self.shader);
-            r::rlSetUniformMatrix(self.mvp, matrix);
+            let (shader, mvp, eye_loc) = if self.clock.is_some() {
+                (self.solar, self.solar_mvp, self.solar_eye)
+            } else {
+                (self.shader, self.mvp, self.view)
+            };
+            r::rlEnableShader(shader);
+            if let Some(time) = self.clock.take() {
+                r::rlSetUniform(
+                    self.solar_time,
+                    (&time as *const f32).cast(),
+                    r::rlShaderUniformDataType::RL_SHADER_UNIFORM_FLOAT as i32,
+                    1,
+                );
+            }
+            r::rlSetUniformMatrix(mvp, matrix);
             r::rlSetUniform(
-                self.view,
+                eye_loc,
                 self.eye.to_array().as_ptr().cast(),
                 r::rlShaderUniformDataType::RL_SHADER_UNIFORM_VEC3 as i32,
                 1,
@@ -384,7 +448,7 @@ impl Batch {
             if solid < self.v.len() {
                 r::rlDisableDepthMask();
                 r::rlSetBlendMode(1);
-                r::rlEnableShader(self.shader);
+                r::rlEnableShader(shader);
                 let vao = self.buffers[self.frame % 4].vao;
                 if vao != 0 {
                     r::rlEnableVertexArray(vao);
@@ -415,6 +479,7 @@ impl Drop for Batch {
                 }
             }
             r::rlUnloadShaderProgram(self.shader);
+            r::rlUnloadShaderProgram(self.solar);
         }
     }
 }

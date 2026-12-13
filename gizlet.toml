@@ -1,27 +1,27 @@
 id = "io.github.idy.pulse-parade"
 version = "0.1.2"
-name = "Pulse Parade"
+name = "STEM Music Battle"
 kind = "app"
 category = "game"
 platform = "native"
-description = "Follow two paper lanterns home through a sky race, a flight beyond the spectrum and a penguin dance under the aurora. Play three offline 3D rhythm games separately or together in Lanterns."
+description = "Fly between planets, hear the song as you arrive and battle a computer rival in a four-lane rhythm arena. All 147 full songs and the three Lanterns games are included offline."
 subcategories = ["arcade", "casual", "action"]
-color = "#292958"
+color = "#303885"
 license = "MIT"
 runtime = 1
 icon = "store/icon.png"
 cover = "store/cover.png"
-screenshots = ["store/matter.png", "store/spectrum.png", "store/penguin.png", "store/lanterns.png", "store/vapor.png", "store/orbit.png", "store/embrace.png", "store/home.png"]
+screenshots = ["store/home.png", "store/battle.png", "store/matter.png", "store/spectrum.png", "store/penguin.png", "store/lanterns.png", "store/orbit.png", "store/embrace.png"]
 
 [about]
 en = "store/about.en.md"
 zh-CN = "store/about.zh-CN.md"
 
 [names]
-zh-CN = "音乐宇宙"
+zh-CN = "科学音乐对战"
 
 [descriptions]
-zh-CN = "和金色伙伴跑过云海，穿越光谱迎接日出，在极光下与企鹅共舞。按 Start 开启《灯火之旅》，用三首歌和两盏河灯，讲一个回家的故事。全程离线。"
+zh-CN = "探索音乐宇宙，切换星球自动播放歌曲。147 首中英文歌曲全部内置，每首都能和电脑对手来一场四键节奏对战。另有跑酷、飞行、企鹅舞会和《灯火之旅》剧情联奏。"
 
 [[packages]]
 target = "aarch64-unknown-linux-gnu"
@@ -35,13 +35,13 @@ entry = "index.html"
 
 [[controls]]
 button = "dpad"
-action = "Select, transform, steer or flap"
-actions = { zh-CN = "选择、变身、转向或拍翅" }
+action = "Choose system or planet, hit lane 2, steer or transform"
+actions = { zh-CN = "上下换星系，左右选星球，左键击打第二轨、变身、转向或拍翅" }
 
 [[controls]]
 button = "a"
-action = "Confirm, perform, clap or send a lantern"
-actions = { zh-CN = "确认、行动、拍手或放河灯" }
+action = "Enter, hit lane 3, act, clap or send a lantern"
+actions = { zh-CN = "进入、击打第三轨、行动、拍手或放河灯" }
 
 [[controls]]
 button = "b"
@@ -60,20 +60,20 @@ actions = { zh-CN = "切换语言" }
 
 [[controls]]
 button = "l"
-action = "Previous song or left foot"
-actions = { zh-CN = "上一曲或左脚" }
+action = "Previous system, hit lane 1 or step left"
+actions = { zh-CN = "上个星系、击打第一轨或左脚" }
 
 [[controls]]
 button = "r"
-action = "Next song or right foot"
-actions = { zh-CN = "下一曲或右脚" }
+action = "Next system, hit lane 4 or step right"
+actions = { zh-CN = "下个星系、击打第四轨或右脚" }
 
 [[controls]]
 button = "x"
-action = "Sound, language and timing"
-actions = { zh-CN = "声音、语言与节拍校准" }
+action = "Play, pause or resume the song on a planet"
+actions = { zh-CN = "播放、暂停或继续当前歌曲" }
 
 [[controls]]
 button = "y"
-action = "Watch a demo on the song guide"
-actions = { zh-CN = "在玩法介绍中观看演示" }
+action = "Map settings or play a demo from the guide"
+actions = { zh-CN = "星图中进入设置，玩法介绍中观看演示" }

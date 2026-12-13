@@ -20,13 +20,6 @@ impl Track {
             ["Matter Run", "Spectrum Slide", "Penguin Party"]
         })[self as usize]
     }
-    pub fn song(self) -> &'static str {
-        [
-            "Solid, Liquid, Gas, Plasma",
-            "Slide Down the Spectrum",
-            "Penguin Step Party",
-        ][self as usize]
-    }
     pub fn color(self) -> u32 {
         [0x70ffe6, 0xff93cc, 0xffd762][self as usize]
     }

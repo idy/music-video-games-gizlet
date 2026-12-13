@@ -1,25 +1,25 @@
-# Three songs, three ways to play
+# STEM Music Battle
 
-Meet a water drop on rocket skates, a photon pilot and a penguin who can get a whole ice floe dancing. Each song takes about two minutes. Select a track, press A to read its controls, then press A again to start. Y on the guide plays a demonstration.
+Pick a planet, listen to the beat and try to outscore the computer. All **147 full songs** come with the game, including 105 in English and 42 in Chinese. Play offline on your handheld.
+
+## Find your song
+
+Use **Up / Down** or **L1 / R1** to explore 16 star systems. Fifteen are albums. Try *Binary Boogie* among the 25 songs in STEM Institute, then hop over to Animal Moves for *Penguin Step Party*.
+
+Press **Left / Right** to switch planets. The map opens with menu music. Press **X** to hear the selected song, or switch planets or systems and the new song starts automatically. Listen to the whole track if you like. X pauses and resumes it.
+
+Press **A** to leave the map, stop playback and fly to the song guide. Press A again to play, Y for a demo or B to go back.
+
+## Take on the computer
+
+Every song in the albums has a four-key battle. From left to right, the lanes use **L1, Left, A and R1**. When two notes arrive at the same time, hit both keys together. Your opponent runs on your device.
 
 ## Lanterns
 
-Press **Start** on the track screen to follow a pair of paper lights through all three songs. A scarf, a shooting star and a familiar tune connect the chapters. An empty gauge refills in story mode. Your total has its own record. When the two boats meet, press A to send your light. During a scene press Start to skip or B to leave.
+The sixteenth system gives three songs a second way to play, with lyrics that light up word by word. Change form in *Matter Run*, steer a glider through the gates in *Spectrum Slide* and lead a dance crew in *Penguin Party*.
 
-## Matter Run
+Press **Start** on the map to follow two paper lanterns through all three songs in one story. When the boats meet, press A to send your lantern.
 
-Start as water. Slide through the first two gates with A, then switch to ice with Left to smash the wall. Up turns you into vapor to jump. Right turns you into plasma to charge a ring. Down brings back water. Time A at the gate to build speed. A string of misses can bring you to a stop.
+On the map, Select changes language and Y opens sound and timing settings. Start pauses a song. Your profile keeps separate records for battles, classic solo games and the story.
 
-## Spectrum Slide
-
-Tap Left or Right to move one lane. Hold to carve across the tunnel. Catch the stars and aim for the open section of each red gate. Look one star ahead to prepare for the next turn.
-
-## Penguin Party
-
-L1 and R1 step, Left flaps and A claps. Hit paired notes together. Every ten hits add a dancer until the crew is full. Let go on Freeze and tap freely in the dance break.
-
-## Play your way
-
-Switch between Chinese and English with Select on the track screen. Press X there to adjust timing or sound. Start pauses a song. Your best manual scores stay on your profile. All three songs, word cues and sound effects are included in the handheld cartridge.
-
-Original game by idy. Music and lyrics from Haivivi Library. Timing data adapted from GizClaw Music Video Games. Full credits and license notices are included with the game.
+Original game by idy. Music and lyrics from Haivivi Library. Classic timing data adapted from GizClaw Music Video Games. Full credits and license notices are included.

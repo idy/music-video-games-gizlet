@@ -2,6 +2,12 @@ const canvas = document.querySelector("canvas");
 const statusText = document.querySelector("#status");
 var Module = {
   canvas,
+  setStatus(message) {
+    if (canvas.dataset.screen || !message) return;
+    const counts = message.match(/([0-9]+)\/([0-9]+)/);
+    const progress = counts && Number(counts[2]) ? "  " + Math.min(100, Math.floor(100 * Number(counts[1]) / Number(counts[2]))) + "%" : "";
+    statusText.textContent = (navigator.language.startsWith("zh") ? "正在载入音乐宇宙" : "Loading STEM Music Battle") + progress;
+  },
   onAbort(reason) {
     statusText.hidden = false;
     statusText.textContent = `Game could not start: ${reason}`;
@@ -23,6 +29,7 @@ audioGate.type = "button";
 audioGate.id = "sound-gate";
 audioGate.hidden = true;
 canvas.parentNode.append(audioGate);
+globalThis.pulseHideGate = () => { audioGate.hidden = true; };
 const audioDevice = () => globalThis.miniaudio?.devices?.find(d => d?.webaudio)?.webaudio;
 globalThis.pulseAudioReady = function (zh) {
   const ctx = audioDevice();

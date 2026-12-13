@@ -1,6 +1,9 @@
 //! The game feeds a small PCM queue from the packaged Opus files. The audio
 //! callback owns the cursor, so a late video frame cannot change the tempo.
-use crate::game::Track;
+use crate::{
+    game::{Track, TRACKS},
+    library::catalog,
+};
 use opus_pure::{OggOpusReader, OggPacket, OpusDecoder, Trim, MAX_PACKET_SAMPLES};
 use raylib_sys as rl;
 use std::{
@@ -40,6 +43,14 @@ impl Source {
             Layer::new(&format!("{}-sky", id.id()), tail, 1.38, 0.36)?,
         ];
         Self::file(&format!("audio/{}", id.id()), layers)
+    }
+    // Auditions play the original recording without the cinematic stems.
+    fn recording(index: usize) -> Result<Self, String> {
+        let path = match TRACKS.get(index) {
+            Some(track) => format!("audio/{}", track.id()),
+            None => format!("tracks/{index:03}"),
+        };
+        Self::file(&path, vec![])
     }
     fn file(name: &str, layers: Vec<Layer>) -> Result<Self, String> {
         let file = File::open(format!("assets/{name}.ogg")).map_err(|e| e.to_string())?;
@@ -210,6 +221,146 @@ impl Layer {
         }
     }
 }
+// Only the selected song is decoded. The third value of a queued stereo
+// frame is how much of the menu theme it replaces, so a second change in the
+// middle of a crossfade also fades out the part of the first song still heard.
+const CROSSFADE: usize = RATE / 8;
+const FADE_OUT: usize = RATE / 2;
+
+#[derive(Default)]
+struct Preview {
+    index: Option<usize>,
+    frames: VecDeque<[f32; 3]>,
+    played: usize,
+    end: usize,
+    paused: bool,
+    eof: bool,
+}
+
+impl Preview {
+    fn prepare(index: usize, src: &mut Source) -> Result<Self, String> {
+        let song = catalog().tracks.get(index).ok_or("Unknown song")?;
+        let mut preview = Self {
+            index: Some(index),
+            frames: VecDeque::with_capacity(QUEUE + MAX_PACKET_SAMPLES),
+            // Catalog seconds are rounded. Use them for the progress bar and
+            // fade, but let the decoder determine the exact last PCM frame.
+            end: (song.seconds * RATE as f32).round() as usize,
+            ..Self::default()
+        };
+        // Prime just enough for the crossfade, outside the mixer lock. The
+        // previous audition or theme keeps playing during the first read.
+        while !src.ended && preview.frames.len() < CROSSFADE {
+            let pcm = src.next().map_err(|e| e.to_string())?;
+            preview.append(pcm);
+        }
+        if preview.frames.is_empty() {
+            return Err("Empty preview recording".into());
+        }
+        if src.ended {
+            preview.finish_recording();
+        }
+        Ok(preview)
+    }
+
+    fn append(&mut self, pcm: &[f32]) {
+        let first = self.played + self.frames.len();
+        for (i, &[l, r]) in pcm.as_chunks::<2>().0.iter().enumerate() {
+            let frame = first + i;
+            let gain = (frame as f32 / CROSSFADE as f32)
+                .min(self.end.saturating_sub(frame) as f32 / FADE_OUT as f32)
+                .min(1.);
+            self.frames.push_back([l * gain, r * gain, gain]);
+        }
+    }
+
+    fn status(&self) -> Option<(usize, f32)> {
+        Some((
+            self.index?,
+            (self.played as f32 / self.end.max(1) as f32).min(1.),
+        ))
+    }
+
+    fn toggle(&mut self) {
+        if self.index.is_none() {
+            return;
+        }
+        self.paused = !self.paused;
+        if !self.paused {
+            // Resume from the same frame with a short ramp on both the
+            // recording and any theme that was still audible when paused.
+            let n = self.frames.len().min(RATE / 100);
+            for (i, [l, r, gain]) in self.frames.iter_mut().take(n).enumerate() {
+                let u = i as f32 / n as f32;
+                *l *= u;
+                *r *= u;
+                *gain = 1. - (1. - *gain) * u;
+            }
+        }
+    }
+
+    // Cancelling or switching uses only the PCM already in the queue.
+    fn release(&mut self) {
+        if self.index.take().is_none() {
+            return;
+        }
+        if self.paused {
+            // Crossfade from silence. Never replay a paused song's tail.
+            self.paused = false;
+            self.frames.clear();
+            self.frames.resize(CROSSFADE, [0., 0., 1.]);
+        }
+        self.frames.truncate(CROSSFADE);
+        let n = self.frames.len();
+        for (i, frame) in self.frames.iter_mut().enumerate() {
+            let gain = (n - i) as f32 / n as f32;
+            *frame = frame.map(|v| v * gain);
+        }
+        self.finish_recording();
+    }
+
+    fn finish_recording(&mut self) {
+        self.end = self.played + self.frames.len();
+        self.eof = true;
+        if self.frames.is_empty() {
+            self.index = None;
+        }
+    }
+
+    fn replace(&mut self, mut incoming: Self) {
+        self.release();
+        for (new, old) in incoming.frames.iter_mut().zip(&self.frames) {
+            for (value, prior) in new.iter_mut().zip(old) {
+                *value += prior;
+            }
+        }
+        *self = incoming;
+    }
+
+    fn clear(&mut self) {
+        self.index = None;
+        self.paused = false;
+        self.frames.clear();
+    }
+
+    fn sample(&mut self, theme: f32) -> [f32; 2] {
+        let Some([l, r, gain]) = self.frames.pop_front() else {
+            // A late decoder frame must not bring the menu theme back.
+            return if self.index.is_some() {
+                [0.; 2]
+            } else {
+                [theme; 2]
+            };
+        };
+        self.played += 1;
+        if self.eof && self.frames.is_empty() {
+            self.index = None;
+        }
+        let bed = theme * (1. - gain);
+        [bed + l * 0.72, bed + r * 0.72]
+    }
+}
+
 struct Mixer {
     data: VecDeque<f32>,
     cursor: usize,
@@ -222,6 +373,7 @@ struct Mixer {
     slot: usize,
     theme: Vec<f32>,
     theme_t: usize,
+    preview: Preview,
     underruns: usize,
     eof: bool,
 }
@@ -239,6 +391,7 @@ impl Mixer {
             slot: 0,
             theme: pcm("theme").expect("packaged theme"),
             theme_t: 0,
+            preview: Preview::default(),
             underruns: 0,
             eof: false,
         }
@@ -256,8 +409,8 @@ impl Mixer {
             if play {
                 pair[0] = self.data.pop_front().unwrap_or(0.) * 0.72;
                 pair[1] = self.data.pop_front().unwrap_or(0.) * 0.72;
-            } else if self.menu {
-                pair.fill(self.theme[self.theme_t]);
+            } else if self.menu && !self.preview.paused {
+                *pair = self.preview.sample(self.theme[self.theme_t]);
                 self.theme_t = (self.theme_t + 1) % self.theme.len();
             } else {
                 pair.fill(0.);
@@ -320,6 +473,7 @@ unsafe extern "C" fn render_audio(raw: *mut std::ffi::c_void, n: u32) {
 pub struct Audio {
     stream: Option<rl::AudioStream>,
     src: Option<Box<Source>>,
+    preview_source: Option<Box<Source>>,
     track: Track,
     pub t: f32,
     stuck: f32,
@@ -347,6 +501,7 @@ impl Audio {
         Self {
             stream,
             src: None,
+            preview_source: None,
             track: Track::Matter,
             t: 0.,
             stuck: 0.,
@@ -358,10 +513,88 @@ impl Audio {
         self.track = track;
         self.begin(Source::open(track)?)
     }
+    pub fn start_extra(&mut self, index: usize) -> Result<(), String> {
+        if let Some(track) = TRACKS.get(index) {
+            return self.start(*track);
+        }
+        self.track = Track::Matter;
+        self.begin(Source::recording(index)?)
+    }
+    pub fn audition(&mut self, index: Option<usize>) {
+        let Some(index) = index else {
+            self.preview_source = None;
+            bus().preview.release();
+            return;
+        };
+        if self.silent || other_audio() || bus().muted {
+            self.preview_source = None;
+            bus().preview.clear();
+            return;
+        }
+        let load = || {
+            let mut src = Box::new(Source::recording(index)?);
+            let preview = Preview::prepare(index, &mut src)?;
+            Ok::<_, String>((src, preview))
+        };
+        match load() {
+            Ok((source, preview)) => {
+                self.preview_source = Some(source);
+                let mut m = bus();
+                m.menu = true;
+                m.preview.replace(preview);
+            }
+            Err(err) => {
+                eprintln!("Could not preview track {index}: {err}");
+                self.audition(None);
+            }
+        }
+    }
+    pub fn auditioning(&self) -> Option<(usize, f32)> {
+        self.preview_source.as_ref()?;
+        bus().preview.status()
+    }
+    pub fn toggle_preview(&mut self) {
+        if self.preview_source.is_some() {
+            bus().preview.toggle();
+        }
+    }
+    pub fn preview_paused(&self) -> bool {
+        self.preview_source.is_some() && bus().preview.paused
+    }
+    pub fn pump_preview(&mut self, dt: f32) {
+        let Some(src) = self.preview_source.as_mut() else {
+            return;
+        };
+        {
+            let m = bus();
+            if m.preview.index.is_none() {
+                self.preview_source = None;
+                return;
+            }
+            if m.preview.paused {
+                return;
+            }
+        }
+        // Leave enough headroom for slower screens without decoding ahead
+        // for every song that the user skips past in the selector.
+        let ahead = (CROSSFADE + (3. * dt.clamp(0., 0.1) * RATE as f32) as usize).min(QUEUE);
+        while !src.ended && bus().preview.frames.len() < ahead {
+            let Ok(pcm) = src.next() else {
+                eprintln!("Could not continue preview");
+                self.audition(None);
+                return;
+            };
+            bus().preview.append(pcm);
+            if src.ended {
+                bus().preview.finish_recording();
+            }
+        }
+    }
     pub fn cue_scene(&mut self, name: &str) -> Result<(), String> {
         self.begin(Source::file(&format!("score/{name}"), vec![])?)
     }
     fn begin(&mut self, source: Source) -> Result<(), String> {
+        self.preview_source = None;
         self.t = 0.;
         self.previous = 0;
         self.stuck = 0.;
@@ -370,6 +603,7 @@ impl Audio {
         {
             let mut m = bus();
             m.music = false;
+            m.preview.clear();
             m.menu = false;
             m.paused = false;
             m.cursor = 0;
@@ -384,7 +618,9 @@ impl Audio {
     }
     pub fn stop(&mut self, menu: bool) {
         self.src = None;
+        self.preview_source = None;
         let mut m = bus();
+        m.preview.clear();
         m.music = false;
         m.menu = menu && !other_audio();
         m.data.clear();
@@ -392,12 +628,20 @@ impl Audio {
         m.sfx = [None; 8];
     }
     pub fn mute(&self, v: bool) {
-        bus().muted = v;
+        let mut m = bus();
+        m.muted = v;
+        if v {
+            m.preview.clear();
+        }
     }
     pub fn update_menu(&self) {
         if self.stream.is_some() {
             let enabled = !other_audio();
-            bus().menu = enabled;
+            let mut m = bus();
+            m.menu = enabled;
+            if !enabled {
+                m.preview.clear();
+            }
         }
     }
     pub fn interrupted(&self) -> bool {
@@ -494,6 +738,179 @@ impl Drop for Audio {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[ignore = "full library decode"]
+    fn full_catalog_decode() {
+        let count = catalog().tracks.len();
+        assert_eq!(count - TRACKS.len(), 144);
+        let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
+        std::thread::scope(|scope| {
+            for worker in 0..workers {
+                scope.spawn(move || {
+                    for i in (TRACKS.len() + worker..count).step_by(workers) {
+                        let path = format!("assets/tracks/{i:03}.json");
+                        let file = File::open(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+                        let chart: serde_json::Value =
+                            serde_json::from_reader(BufReader::new(file))
+                                .unwrap_or_else(|e| panic!("{path}: {e}"));
+                        let duration = chart["duration"].as_f64().expect("numeric chart duration");
+                        let mut src =
+                            Source::recording(i).unwrap_or_else(|e| panic!("track {i}: {e}"));
+                        let mut energy = [0.0_f64; 2];
+                        let mut frames = 0;
+                        while !src.ended {
+                            let pcm = src
+                                .next()
+                                .unwrap_or_else(|e| panic!("track {i} at frame {frames}: {e}"));
+                            let (stereo, tail) = pcm.as_chunks::<2>();
+                            assert!(tail.is_empty(), "track {i}: incomplete stereo frame");
+                            frames += stereo.len();
+                            for &[l, r] in stereo {
+                                energy[0] += f64::from(l).powi(2);
+                                energy[1] += f64::from(r).powi(2);
+                            }
+                        }
+                        assert_eq!(frames, src.frame, "track {i}: PCM cursor drift");
+                        let seconds = frames as f64 / RATE as f64;
+                        assert!(
+                            (seconds - duration).abs() < 0.0001,
+                            "track {i}: decoded {seconds} s after trimming, chart {duration} s"
+                        );
+                        // Any non-finite sample propagates through the sum of squares.
+                        for (channel, power) in energy.into_iter().enumerate() {
+                            assert!(
+                                power.is_finite() && power > frames as f64 * 1e-8,
+                                "track {i}, channel {channel}: silent or non-finite PCM ({power})"
+                            );
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn every_catalog_recording_primes_a_stereo_preview() {
+        let entries = &catalog().tracks;
+        assert!(!entries.is_empty());
+        for (i, entry) in entries.iter().enumerate() {
+            let mut src = Source::recording(i).unwrap_or_else(|e| panic!("track {i}: {e}"));
+            let p = Preview::prepare(i, &mut src).unwrap_or_else(|e| panic!("track {i}: {e}"));
+            assert_eq!(p.index, Some(i));
+            assert_eq!(p.end, (entry.seconds * RATE as f32).round() as usize);
+            assert_eq!(p.frames.len(), src.frame);
+            assert!((CROSSFADE..=CROSSFADE + MAX_PACKET_SAMPLES).contains(&src.frame));
+        }
+    }
+
+    fn tone(index: usize, value: f32) -> Preview {
+        let mut p = Preview {
+            index: Some(index),
+            end: RATE * 120,
+            ..Preview::default()
+        };
+        p.append(&vec![value; CROSSFADE * 6]);
+        p
+    }
+
+    #[test]
+    fn switching_and_canceling_auditions_crossfade_without_moving_the_game_clock() {
+        let mut m = Mixer::new();
+        m.menu = true;
+        m.theme = vec![0.125];
+        m.preview.replace(tone(1, 0.5));
+        let mut samples = vec![0.; CROSSFADE * 2];
+        m.fill(&mut samples);
+        assert_eq!(samples[0], 0.125);
+        assert!((samples[CROSSFADE] - (0.125 + 0.36) * 0.5).abs() < 0.001);
+        assert_eq!(m.preview.played, CROSSFADE);
+        m.preview.replace(tone(2, -0.5));
+        assert_eq!(m.preview.index, Some(2));
+        assert_eq!(m.preview.played, 0);
+        m.fill(&mut samples);
+        assert!((samples[0] - 0.36).abs() < 0.001);
+        assert!(samples[CROSSFADE].abs() < 0.001);
+        let last = samples.last().copied().unwrap();
+        assert!((last + 0.36).abs() < 0.001);
+        m.preview.release();
+        assert_eq!(m.preview.index, None);
+        m.fill(&mut samples);
+        assert!((samples[0] - last).abs() < 0.001);
+        assert!((samples.last().unwrap() - 0.125).abs() < 0.001);
+        assert_eq!(m.cursor, 0);
+        assert_eq!(m.underruns, 0);
+    }
+
+    #[test]
+    fn pausing_holds_both_clocks_and_resumes_from_the_same_pcm_frame() {
+        let mut m = Mixer::new();
+        m.menu = true;
+        m.preview.replace(tone(3, 0.5));
+        let mut block = vec![0.; CROSSFADE * 2];
+        m.fill(&mut block);
+        m.preview.toggle();
+        let before = (m.preview.status(), m.preview.frames.len(), m.theme_t);
+        assert!(before.0.is_some());
+        assert!(m.preview.paused);
+        m.fill(&mut block);
+        assert!(block.iter().all(|x| *x == 0.));
+        assert_eq!(
+            before,
+            (m.preview.status(), m.preview.frames.len(), m.theme_t)
+        );
+        m.preview.toggle();
+        assert!(!m.preview.paused);
+        m.fill(&mut block);
+        assert_eq!(block[0], 0.);
+        assert!((block[CROSSFADE] - 0.36).abs() < 0.001);
+        assert_eq!(m.preview.played, 2 * CROSSFADE);
+    }
+
+    #[test]
+    fn replacing_a_paused_planet_starts_audibly_from_silence() {
+        let mut p = tone(1, 0.6);
+        for _ in 0..CROSSFADE {
+            p.sample(0.1);
+        }
+        p.toggle();
+        p.replace(tone(2, -0.6));
+        assert!(!p.paused);
+        assert_eq!(p.status(), Some((2, 0.)));
+        assert_eq!(p.sample(0.1), [0.; 2]);
+        for _ in 1..CROSSFADE {
+            assert!(p.sample(0.1)[0] < 0.);
+        }
+        assert!((p.sample(0.1)[0] + 0.432).abs() < 0.001);
+    }
+
+    #[test]
+    fn planet_music_uses_the_whole_trimmed_recording_then_returns_to_theme() {
+        let mut src = Source::recording(3).unwrap();
+        let mut p = Preview::prepare(3, &mut src).unwrap();
+        while !src.ended {
+            if p.frames.len() < CROSSFADE {
+                p.append(src.next().unwrap());
+            } else {
+                for _ in 0..1024 {
+                    p.sample(0.1);
+                }
+            }
+        }
+        p.finish_recording();
+        assert!(p.played > 14 * RATE);
+        assert_eq!(p.status().unwrap().0, 3);
+        assert_eq!(p.end, src.frame);
+        let mut last = [0.; 2];
+        while p.index.is_some() {
+            last = p.sample(0.1);
+        }
+        assert_eq!(p.played, src.frame);
+        assert!((last[0] - 0.1).abs() < 0.001);
+        assert_eq!(p.sample(0.1), [0.1; 2]);
+        p.toggle();
+        assert!(!p.paused);
+    }
+
     #[test]
     fn all_local_songs_decode_and_match() {
         for id in crate::game::TRACKS {

@@ -23,9 +23,9 @@ const types = {
   ".data": "application/octet-stream",
 };
 
-// The player owns the keys, including a custom X binding, and the save.
+// The player owns the keys, including custom X/Y bindings, and the save.
 // Reloading the opaque frame exercises the full guest.ready handshake.
-const player = `<!doctype html><meta charset="utf-8"><title>Pulse Parade test player</title>
+const player = `<!doctype html><meta charset="utf-8"><title>STEM Music Battle test player</title>
 <style>html,body,iframe{display:block;width:100%;height:100%;margin:0;border:0}</style>
 <iframe id="game" name="game" sandbox="allow-scripts allow-pointer-lock" allow="autoplay" tabindex="-1"></iframe>
 <script type="module">
@@ -33,7 +33,7 @@ const player = `<!doctype html><meta charset="utf-8"><title>Pulse Parade test pl
   const frame = document.querySelector("#game");
   window.saved = Object.create(null);
   window.host = connectFrame(frame, {
-    config: { version: 1, keyboard: { x: ["KeyV"] } },
+    config: { version: 1, keyboard: { x: ["KeyV"], y: ["KeyN"] } },
     storage: {
       load: () => window.saved,
       save(key, value) {
@@ -79,11 +79,13 @@ const server = createServer(async (req, res) => {
 
 async function play(browser, origin, hosted) {
   const label = hosted ? "sandboxed player" : "standalone";
+  const bootTimeout = 150_000; // The whole offline music catalogue is preloaded.
   const page = await browser.newPage({
     viewport: hosted ? { width: 768, height: 432 } : { width: 560, height: 700 },
     deviceScaleFactor: hosted ? 1 : 2, hasTouch: true, locale: "en-US",
   });
   page.setDefaultTimeout(12_000);
+  page.setDefaultNavigationTimeout(bootTimeout);
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   page.on("response", r => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
@@ -98,16 +100,53 @@ async function play(browser, origin, hosted) {
   const canvas = view.locator("#canvas");
   const screen = (name, timeout = 12_000) =>
     view.locator(`#canvas[data-screen="${name}"]`).waitFor({ timeout });
+  const frame = () => hosted ? page.frame({ name: "game" }) : page.mainFrame();
+  const planet = (system, album, preview = false, paused = false, seconds = 0) =>
+    frame().waitForFunction(([system, album, preview, paused, seconds]) => {
+      const d = document.querySelector("#canvas").dataset;
+      return d.screen === "Home" && Number(d.system) === system && Number(d.album) === album &&
+        d.preview === String(preview) && d.previewPaused === String(paused) &&
+        (!preview ? Number(d.previewTrack) === -1 : (Number(d.previewTrack) === album && Number(d.previewTime) >= seconds));
+    }, [system, album, preview, paused, seconds]);
   const state = () => canvas.evaluate(c => ({
     screen: c.dataset.screen, paused: c.dataset.paused, time: Number(c.dataset.time),
     score: Number(c.dataset.score), cursor: Number(c.dataset.cursor),
+    system: Number(c.dataset.system), album: Number(c.dataset.album), preview: c.dataset.preview,
+    previewPaused: c.dataset.previewPaused, previewTime: Number(c.dataset.previewTime),
   }));
-  const frame = () => hosted ? page.frame({ name: "game" }) : page.mainFrame();
   const key = code => page.keyboard.press(code, { delay: 75 });
+  const x = hosted ? "KeyV" : "KeyI";
+  const y = hosted ? "KeyN" : "KeyU";
+  const listen = (system, album, seconds) => planet(system, album, true, false, seconds);
+  const select = async (code, system, album) => {
+    // Check the actual decoder index and clock, not a fleeting settling frame.
+    await key(code);
+    await listen(system, album, 0.10);
+  };
+  const pauseResume = async (system, album) => {
+    await listen(system, album, 0.55);
+    await key(x);
+    await planet(system, album, true, true);
+    const pausedAt = (await state()).previewTime;
+    assert(pausedAt >= 0.55, "Pausing reset the audition");
+    await page.waitForTimeout(240);
+    assert.equal((await state()).previewTime, pausedAt, "Audition advanced while paused");
+    await key(x);
+    await planet(system, album, true);
+    assert((await state()).previewTime >= pausedAt, "Resuming restarted the song");
+    await listen(system, album, pausedAt + 0.12);
+  };
   // Let the SDK deliver a direction before confirming an unlabelled menu row.
   const move = async direction => {
     await key(direction);
     await frame().evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  };
+  const exitSong = async () => {
+    await key("KeyP");
+    await screen("Pause");
+    await move("ArrowUp");
+    await key("Space");
+    await screen("Home");
   };
   const until = time => frame().waitForFunction(t => {
     const data = document.querySelector("#canvas").dataset;
@@ -132,15 +171,18 @@ async function play(browser, origin, hosted) {
   };
 
   try {
-    console.log(`Pulse Parade • ${label}`);
+    console.log(`STEM Music Battle • ${label}`);
     await page.goto(origin + (hosted ? "/player.html" : standalone));
-    await screen("Home", 60_000);
+    await screen("Home", bootTimeout);
+    await planet(0, 0);
     if (hosted) {
       assert.equal(await view.locator("html.hosted").count(), 1);
       assert.equal(await view.locator(".grip:visible").count(), 0);
       assert.equal(await frame().evaluate(() => self.origin), "null", "Game has a non-opaque origin");
       assert(await page.evaluate(() => document.hasFocus() && document.activeElement !== document.querySelector("#game")));
       await viewport(768, 432);
+      await page.setViewportSize({ width: 640, height: 480 });
+      await viewport(640, 480);
     } else {
       await viewport(512, 288);
       await page.locator("#key-labels").click();
@@ -152,25 +194,67 @@ async function play(browser, origin, hosted) {
     }
 
     await key("KeyO");
-    await saved({ zh: true, album: 0 });
-    await key(hosted ? "KeyV" : "KeyI");
+    await saved({ zh: true, system: 0, album: 0 });
+    // The map opens on menu music. X starts the highlighted song in place.
+    await planet(0, 0);
+    await key(x);
+    await listen(0, 0, 0.12);
+    await key(y);
     await screen("Settings");
+    assert.equal((await state()).preview, "false", "Audition continued in settings");
     await move("ArrowRight");
     await key("KeyJ");
     await screen("Home");
     await saved({ zh: true, offset: 10 });
+
+    // Change planets while playing and while paused. Both transitions
+    // should start a fresh audition when the new planet settles.
+    await select("ArrowRight", 0, 1);
+    await pauseResume(0, 1);
+    await select("ArrowRight", 0, 2);
+    await key(x);
+    await planet(0, 2, true, true);
+    await select("ArrowLeft", 0, 1);
+    await select("ArrowLeft", 0, 0);
+    await select("KeyE", 1, 3);
+    await select("KeyQ", 0, 0);
+    await select("ArrowDown", 1, 3);
+    await select("ArrowRight", 1, 4);
+    await pauseResume(1, 4);
+    await key("Enter");
+    await screen("Guide");
+    assert.equal((await state()).preview, "false", "Audition continued into the guide");
+    await key("KeyJ");
+    await planet(1, 4);
+    await saved({ zh: true, offset: 10, system: 1, album: 4 });
+
     if (hosted) {
-      const navigation = page.waitForEvent("framenavigated", f => f !== page.mainFrame());
+      const navigation = page.waitForEvent("framenavigated", {
+        predicate: f => f !== page.mainFrame(), timeout: bootTimeout,
+      });
       await page.evaluate(() => { const f = document.querySelector("#game"); f.src = f.src; });
       await navigation;
     } else {
       await page.reload();
     }
-    await screen("Home", 60_000);
+    await screen("Home", bootTimeout);
+    await planet(1, 4);
     if (!hosted) await canvas.click();
     await key("KeyO");
-    await saved({ zh: false, offset: 10 });
-    console.log(`${label} • viewport, controls and restored language/timing checked`);
+    await saved({ zh: false, offset: 10, system: 1, album: 4 });
+    console.log(`${label} • viewport, controls, autoplay, pause/resume and restored system/song/language/timing checked`);
+
+    // Y starts a demo from the guide even though it opens settings on Home.
+    await key("Enter");
+    await screen("Guide");
+    await key(y);
+    await screen("Play");
+    await until(0.12);
+    assert.equal((await state()).album, 4, "Demo launched the wrong planet");
+    await exitSong();
+    await planet(1, 4);
+    await select("ArrowUp", 0, 0);
+    console.log(`${label} • STEM Institute guide, demo and return to Featured checked`);
 
     if (hosted) {
       await page.evaluate(() => window.host.press("player-pad", "a"));
@@ -180,6 +264,7 @@ async function play(browser, origin, hosted) {
       await page.locator('[data-button="a"]').tap();
       await screen("Guide");
     }
+    assert.equal((await state()).preview, "false", "Classic guide left the map song playing");
     await key("Enter");
     await screen("Play");
     assert.equal((await state()).score, 0);
@@ -213,24 +298,18 @@ async function play(browser, origin, hosted) {
     await screen("Play");
     await until(0.12);
     assert.equal((await state()).score, 0, "Restart carried the old score");
-    await key("KeyP");
-    await screen("Pause");
-    await move("ArrowUp");
-    await key("Space");
-    await screen("Home");
+    await exitSong();
+    await select("KeyE", 1, 3);
     await key("KeyP");
     await screen("Film");
     await frame().waitForFunction(() => Number(document.querySelector("#canvas").dataset.time) > 0.3);
     const film = await state();
+    assert.equal(film.preview, "false", "Audition continued into Lanterns");
     assert(film.cursor > 0, "Lanterns does not advance with its score");
     await key("KeyP");
     await screen("Play");
     await until(0.12);
-    await key("KeyP");
-    await screen("Pause");
-    await move("ArrowUp");
-    await key("Space");
-    await screen("Home");
+    await exitSong();
     console.log(`${label} • Lanterns, skip, play, pause and exit checked`);
     assert.deepEqual(errors, []);
     console.log(`${label} • pause, resume, results, best score, restart and exit checked`);

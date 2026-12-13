@@ -1,5 +1,9 @@
 use crate::film::{self, Scene, REEL};
 use crate::{arcade::Session, game::*, lobby, sound::Audio, stage::Batch, ui::*};
+use crate::{
+    atlas,
+    library::{self, catalog},
+};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 #[derive(Serialize, Deserialize, Default)]
@@ -10,6 +14,8 @@ pub struct Save {
     pub mute: bool,
     pub offset: i32,
     pub album: usize,
+    pub system: usize,
+    pub duel_best: Vec<u32>,
     pub journey_best: u32,
 }
 impl Save {
@@ -50,9 +56,19 @@ impl Save {
                     ..Self::default()
                 }
             });
-        s.album = s.album.min(2);
+        s.restore();
         s.offset = s.offset.clamp(-200, 200);
         s
+    }
+    fn restore(&mut self) {
+        if self.system >= catalog().systems.len() {
+            self.system = 0;
+        }
+        let g = &catalog().systems[self.system];
+        if !g.tracks.contains(&self.album) {
+            self.album = g.tracks[0];
+        }
+        self.duel_best.resize(catalog().tracks.len(), 0);
     }
     fn write(&self) {
         if cfg!(test) {
@@ -82,6 +98,7 @@ impl Save {
 pub enum Screen {
     Home,
     Guide,
+    Warp,
     Play,
     Pause,
     Results,
@@ -102,6 +119,12 @@ pub struct App {
     pub choice: usize,
     pub quit: bool,
     pub journey: bool,
+    pub drag: f32,
+    pub lift: f32,
+    pub extra: Option<Song>,
+    repeat: f32,
+    auto_listen: bool,
+    pub map_beats: Vec<f32>,
     scene: Scene,
     sent: Option<f32>,
     journey_score: u32,
@@ -114,16 +137,24 @@ fn dir(pad: &Pad) -> isize {
 impl App {
     pub fn new(capture: bool) -> Self {
         let songs = TRACKS.map(Track::load);
-        let save = if capture {
+        let mut save = if capture {
             Save::default()
         } else {
             Save::load()
         };
-        let session = Session::new(TRACKS[save.album], &songs[save.album], false);
+        save.restore();
+        let base = if save.system == 0 { save.album } else { 0 };
+        let session = Session::new(TRACKS[base], &songs[base], false);
         let audio = Audio::new(capture);
         audio.mute(save.mute);
         Self {
             songs,
+            extra: None,
+            repeat: 0.,
+            auto_listen: false,
+            map_beats: Vec::new(),
+            lift: 0.,
+            drag: 0.,
             save,
             session,
             audio,
@@ -140,15 +171,38 @@ impl App {
         }
     }
     pub fn id(&self) -> Track {
-        TRACKS[self.save.album]
+        TRACKS
+            .get(self.save.album)
+            .copied()
+            .unwrap_or(Track::Matter)
     }
     fn go(&mut self, s: Screen) {
+        if self.screen == Screen::Home && s != Screen::Home {
+            self.auto_listen = false;
+            self.audio.audition(None);
+            self.repeat = 0.;
+        }
         self.screen = s;
         self.age = 0.;
         self.choice = 0;
     }
+    fn listen(&mut self) {
+        self.auto_listen = false;
+        self.map_beats = library::chart(self.save.album)
+            .map(|c| c.beats)
+            .unwrap_or_default();
+        self.audio.audition(Some(self.save.album));
+    }
+    pub fn preview_time(&self) -> f32 {
+        self.audio
+            .auditioning()
+            .map_or(0., |(index, p)| p * catalog().tracks[index].seconds)
+    }
     fn home(&mut self) {
         self.journey = false;
+        self.extra = None;
+        self.drag = 0.;
+        self.lift = 0.;
         self.audio.stop(true);
         self.audio.sfx(13);
         self.go(Screen::Home);
@@ -156,8 +210,20 @@ impl App {
     fn play(&mut self, demo: bool) {
         self.assisted = false;
         let id = self.id();
-        self.session = Session::new(id, &self.songs[self.save.album], demo);
-        if let Err(e) = self.audio.start(id) {
+        let audio = if self.save.system != 0 {
+            let Ok(song) = library::chart(self.save.album) else {
+                self.go(Screen::Error);
+                return;
+            };
+            self.session = Session::duel(&song, self.save.album, demo);
+            self.extra = Some(song);
+            self.audio.start_extra(self.save.album)
+        } else {
+            self.extra = None;
+            self.session = Session::new(id, &self.songs[self.save.album], demo);
+            self.audio.start(id)
+        };
+        if let Err(e) = audio {
             eprintln!("Local music: {e}");
             self.go(Screen::Error);
             return;
@@ -176,6 +242,8 @@ impl App {
     }
     fn start_story(&mut self) {
         self.journey = true;
+        self.save.system = 0;
+        self.extra = None;
         self.save.album = 0;
         self.journey_score = 0;
         self.interlude(Scene::Pier);
@@ -199,9 +267,13 @@ impl App {
         }
         let run = &self.session.run;
         self.audio.stop(false);
-        self.audio.sfx(if run.energy > 0. { 14 } else { 8 });
+        self.audio.sfx(if self.session.victory() { 14 } else { 8 });
         if !self.session.demo {
-            let slot = &mut self.save.best[self.save.album];
+            let slot = if self.save.system == 0 {
+                &mut self.save.best[self.save.album]
+            } else {
+                &mut self.save.duel_best[self.save.album]
+            };
             *slot = (*slot).max(run.score);
             self.save.write();
         }
@@ -239,34 +311,91 @@ impl App {
         let start = p.hit(Key::Start);
         match self.screen {
             Screen::Home => {
+                self.drag *= (-dt * 10.8).exp();
+                self.lift *= (-dt * 11.).exp();
                 if p.hit(Key::Select) {
                     self.save.zh = !self.save.zh;
                     self.audio.sfx(13);
                     self.save.write();
                 }
+                if self.auto_listen && self.age >= 0.25 && !self.save.mute {
+                    self.listen();
+                }
+                self.audio.pump_preview(dt);
+                #[cfg(target_os = "emscripten")]
+                if self.audio.auditioning().is_some() {
+                    unsafe extern "C" {
+                        fn pulse_audio_ready(zh: i32) -> i32;
+                    }
+                    unsafe {
+                        pulse_audio_ready(self.save.zh as i32);
+                    }
+                }
                 if b {
                     self.go(Screen::Quit);
-                } else if p.hit(Key::X) {
+                } else if p.hit(Key::Y) {
                     self.go(Screen::Settings);
+                } else if p.hit(Key::X) {
+                    if self.audio.auditioning().is_some() {
+                        self.audio.toggle_preview();
+                    } else if self.save.mute {
+                        self.go(Screen::Settings);
+                        self.choice = 1;
+                    } else {
+                        self.listen();
+                    }
                 } else if start {
                     self.start_story();
                 } else if a {
                     self.save.write();
                     self.audio.sfx(13);
-                    self.go(Screen::Guide);
+                    self.go(Screen::Warp);
                 } else {
-                    let step = if p.hit(Key::L1) {
-                        -1
-                    } else if p.hit(Key::R1) {
-                        1
+                    let h = p.hit(Key::Right) as isize - p.hit(Key::Left) as isize;
+                    let v = (p.hit(Key::Down) || p.hit(Key::R1)) as isize
+                        - (p.hit(Key::Up) || p.hit(Key::L1)) as isize;
+                    let hold_h = p.down(Key::Right) as isize - p.down(Key::Left) as isize;
+                    let hold_v = (p.down(Key::Down) || p.down(Key::R1)) as isize
+                        - (p.down(Key::Up) || p.down(Key::L1)) as isize;
+                    if h != 0 || v != 0 {
+                        self.repeat = 0.48;
+                    } else if hold_h == 0 && hold_v == 0 {
+                        self.repeat = 0.;
                     } else {
-                        dir(p)
-                    };
-                    if step != 0 {
-                        self.save.album = (self.save.album as isize + step).rem_euclid(3) as usize;
-                        self.age = 0.;
-                        self.audio.sfx(13);
+                        self.repeat -= dt;
                     }
+                    let (jump, step) = if self.repeat < 0. {
+                        self.repeat = 0.185;
+                        (hold_v, hold_h)
+                    } else {
+                        (v, h)
+                    };
+                    if jump != 0 || step != 0 {
+                        self.audio.audition(None);
+                        self.auto_listen = true;
+                        let systems = &catalog().systems;
+                        if jump != 0 {
+                            self.save.system = (self.save.system as isize + jump)
+                                .rem_euclid(systems.len() as isize)
+                                as usize;
+                            self.save.album = systems[self.save.system].tracks[0];
+                            self.lift = jump as f32;
+                            self.drag = 0.;
+                        } else {
+                            self.save.album =
+                                systems[self.save.system].shift(self.save.album, step);
+                            self.drag = (self.drag + step as f32).clamp(-1.18, 1.18);
+                        }
+                        self.audio.sfx(13);
+                        self.age = 0.;
+                    }
+                }
+            }
+            Screen::Warp => {
+                if b {
+                    self.home();
+                } else if self.age >= 0.66 {
+                    self.go(Screen::Guide);
                 }
             }
             Screen::Guide => {
@@ -331,7 +460,10 @@ impl App {
                         return;
                     }
                 }
-                let song = &self.songs[self.save.album];
+                let song = self
+                    .extra
+                    .as_ref()
+                    .unwrap_or_else(|| &self.songs[self.save.album]);
                 let Ok(pos) = self.audio.step(dt) else {
                     self.audio.stop(false);
                     self.go(Screen::Error);
@@ -427,7 +559,11 @@ impl App {
         let id = self.id();
         let i = self.save.album;
         let zh = self.save.zh;
-        let best = self.save.best[i];
+        let best = if self.save.system == 0 {
+            self.save.best[i]
+        } else {
+            self.save.duel_best[i]
+        };
         let pick = |en, cn| if zh { cn } else { en };
         let mut tris = 0;
         match self.screen {
@@ -444,7 +580,12 @@ impl App {
                 }
             }
             Screen::Play | Screen::Pause => {
-                tris = self.session.render(&self.songs[i], zh, b, ui);
+                tris = self.session.render(
+                    self.extra.as_ref().unwrap_or_else(|| &self.songs[i]),
+                    zh,
+                    b,
+                    ui,
+                );
                 if self.journey && self.screen == Screen::Play {
                     if self.session.t < 2.55 {
                         let line = match id {
@@ -505,6 +646,7 @@ impl App {
                     ui.text(320., 45., 13., msg, INK);
                 }
             }
+            Screen::Guide if self.save.system != 0 => atlas::guide(self, ui, b),
             Screen::Guide => lobby::guide(ui, b, id, self.time, zh),
             Screen::Results if self.journey => lobby::story_end(
                 ui,
@@ -514,6 +656,7 @@ impl App {
                 self.journey_score,
                 self.save.journey_best,
             ),
+            Screen::Results if self.save.system != 0 => atlas::outcome(self, ui, b),
             Screen::Results => lobby::results(
                 ui,
                 b,
@@ -525,16 +668,7 @@ impl App {
                 self.session.demo,
             ),
             _ => {
-                lobby::home(
-                    ui,
-                    b,
-                    id,
-                    self.time,
-                    self.age,
-                    zh,
-                    best,
-                    self.songs[i].duration,
-                );
+                atlas::map(self, ui, b);
                 match self.screen {
                     Screen::Settings => {
                         let delay = format!(
@@ -593,20 +727,17 @@ impl App {
             }
         }
         if !self.journey
+            && self.save.system == 0
             && self.screen == Screen::Play
             && self.session.t > crate::arcade::closing(id)
         {
             let out = ((self.session.t - self.songs[i].duration + 0.60) / 0.60).clamp(0., 1.);
             ui.tint(0xffe4b9, (232. * out * out) as u8);
         }
-        if matches!(
-            self.screen,
-            Screen::Home | Screen::Guide | Screen::Results | Screen::Play
-        ) && self.age < 0.32
+        if matches!(self.screen, Screen::Guide | Screen::Results | Screen::Play) && self.age < 0.32
         {
             let d = (1. - self.age / 0.32).powi(3);
-            let clear =
-                self.screen == Screen::Results && !self.journey && self.session.run.energy > 0.;
+            let clear = self.screen == Screen::Results && !self.journey && self.session.victory();
             ui.tint(
                 if clear { 0xffe4b9 } else { 0x070a21 },
                 (if clear { 238. } else { 180. } * d) as u8,
@@ -619,6 +750,27 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rapid_selection_keeps_only_the_last_request() {
+        let mut a = App::new(true);
+        for key in [Key::Down, Key::Right, Key::Right, Key::Left] {
+            a.tick(&Pad::press(&[key]), 0.04, true);
+            assert!(a.auto_listen);
+        }
+        assert_eq!((a.save.system, a.save.album), (1, 4));
+        a.tick(&Pad::default(), 0.12, true);
+        assert!(a.map_beats.is_empty());
+        a.tick(&Pad::default(), 0.14, true);
+        assert_eq!(a.map_beats, library::chart(4).unwrap().beats);
+        assert!(!a.auto_listen);
+        a.tick(&Pad::press(&[Key::A]), 0.01, true);
+        assert_eq!(a.screen, Screen::Warp);
+        a.tick(&Pad::default(), 0.71, true);
+        assert_eq!(a.screen, Screen::Guide);
+        a.tick(&Pad::press(&[Key::A]), 0.01, true);
+        assert_eq!(a.screen, Screen::Play);
+        assert!(a.extra.is_some());
+    }
     #[test]
     fn lanterns_play_to_dawn_and_never_replace_a_solo_score() {
         let mut app = App::new(true);

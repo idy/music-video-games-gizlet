@@ -1,8 +1,7 @@
 //! Turntable and album art share the live play models.
 use crate::{
     arcade::mascot,
-    game::{Track, TRACKS},
-    hud::clock,
+    game::Track,
     stage::{mix, Batch},
     ui::*,
 };
@@ -20,7 +19,7 @@ fn sparkle(b: &mut Batch, p: Vec3, r: f32, c: u32) {
 fn disk(b: &mut Batch, p: Vec3, r: f32, c: u32) {
     b.ring(p, Vec3::Z, r * 0.5, r, c);
 }
-fn backdrop(b: &mut Batch, id: Track, t: f32, center: Vec3, art: bool) {
+fn backdrop(b: &mut Batch, id: Track, t: f32, center: Vec3) {
     let col = id.color();
     let (a, z, field) = match id {
         Track::Matter => (0x16205b, 0x2055c6, 0x167ec9),
@@ -30,7 +29,7 @@ fn backdrop(b: &mut Batch, id: Track, t: f32, center: Vec3, art: bool) {
     b.sky(a, z);
     b.camera(vec3(0., 0., 10.), Vec3::ZERO, 36.87);
     let p = vec3(center.x * 1.48, center.y * 1.48, -4.8);
-    let base = if art { 5.48 } else { 3.09 };
+    let base = 3.09;
     for (rad, c) in [
         (1.18, mix(a, z, 0.45)),
         (1.09, mix(z, field, 0.45)),
@@ -68,7 +67,7 @@ fn backdrop(b: &mut Batch, id: Track, t: f32, center: Vec3, art: bool) {
         let x = 11.0 * (k * 53.6821).sin();
         let y = 5.8 * (k * 34.617).cos() + 0.055 * (t + k).cos();
         let h = vec3(x, y, -5.0 + (k % 5.) * 0.1);
-        if !art && x < 0.2 && y.abs() < 3.1 {
+        if x < 0.2 && y.abs() < 3.1 {
             continue;
         }
         let size = 0.018 + (k * 2.54 + t).sin().abs() * 0.029;
@@ -81,7 +80,7 @@ fn backdrop(b: &mut Batch, id: Track, t: f32, center: Vec3, art: bool) {
     for j in 0..9 {
         let a = t * 0.19 + j as f32 * 0.698;
         let pos = p + vec3(a.cos() * base * 1.18, a.sin() * base * 1.18, 0.3);
-        if !art && pos.x < 0.6 {
+        if pos.x < 0.6 {
             continue;
         }
         if j % 2 == 0 {
@@ -96,26 +95,12 @@ fn backdrop(b: &mut Batch, id: Track, t: f32, center: Vec3, art: bool) {
         }
     }
 }
-pub fn cover(b: &mut Batch, ui: &Ui, icon: bool) {
-    if icon {
-        backdrop(b, Track::Matter, 0.72, Vec3::ZERO, true);
-        b.camera(vec3(0., 0., 10.), Vec3::ZERO, 28.);
-        mascot(b, Track::Matter, vec3(0.17, -0.27, 0.), 2.63, 0.5);
-        sparkle(b, vec3(-2.21, 1.66, 2.3), 0.31, MILK);
-        sparkle(b, vec3(2.01, 1.87, 2.3), 0.22, GOLD);
-        b.flush(ui.w, ui.h);
-        return;
-    }
-    reunion(b, ui, 0.58, true);
-    wordmark(ui, 93., 126., 1.45, false);
-    ui.text(94., 315., 23., "L A N T E R N S", 0xffefbc);
-}
 // The path ends at the point where the two bands of light meet the sun.
-fn reunion(b: &mut Batch, ui: &Ui, t: f32, art: bool) {
-    let x = if art { 1.76 } else { 1.94 };
-    let h = if art { 1.62 } else { 1.39 };
-    let eye = vec3(0., if art { 1.29 } else { 2.14 }, 10.);
-    b.camera(eye, vec3(0., if art { 1.80 } else { 1.55 }, 0.), 36.87);
+fn reunion(b: &mut Batch, ui: &Ui, t: f32) {
+    let x = 1.94;
+    let h = 1.39;
+    let eye = vec3(0., 2.14, 10.);
+    b.camera(eye, vec3(0., 1.55, 0.), 36.87);
     crate::film::landscape(b, t, 0.85, 0.70, -3.6);
     for j in 0..59 {
         let k = j as f32;
@@ -156,34 +141,13 @@ fn reunion(b: &mut Batch, ui: &Ui, t: f32, art: bool) {
             v = k;
         }
     }
-    crate::matter::pair(b, vec3(x, h + if art { 0.02 } else { 0.25 }, 0.), h, t);
+    crate::matter::pair(b, vec3(x, h + 0.25, 0.), h, t);
     b.flush(ui.w, ui.h);
     ui.side_shade(0x0a0d32);
 }
-fn wordmark(ui: &Ui, x: f32, y: f32, k: f32, zh: bool) {
-    let lines = if zh {
-        ["音乐", "宇宙"]
-    } else {
-        ["PULSE", "PARADE"]
-    };
-    let sizes = if zh { [75., 75.] } else { [74., 57.] };
-    for i in 0..2 {
-        let s = sizes[i] * k;
-        let top = y + i as f32 * (if zh { 64. } else { 57. }) * k;
-        let color = if i == 0 { MILK } else { GOLD };
-        for (dx, dy, c) in [
-            (4., 7., 0x0f1247),
-            (1., 4., 0x0f1247),
-            (0., 2., 0x3b2f84),
-            (0., 0., color),
-        ] {
-            ui.text(x + dx * k, top + dy * k, s, lines[i], c);
-        }
-    }
-}
 fn show_hero(ui: &Ui, b: &mut Batch, id: Track, t: f32, age: f32) {
     let center = vec3(2.02, 0.52, 0.);
-    backdrop(b, id, t, center, false);
+    backdrop(b, id, t, center);
     let arrival = (1. - age * 3.5).max(0.);
     let floor = vec3(2.05, -1.06, 0.);
     b.cone(floor - Vec3::Y * 0.24, floor, 1.47, 1.64, 0x131947);
@@ -205,107 +169,6 @@ fn show_hero(ui: &Ui, b: &mut Batch, id: Track, t: f32, age: f32) {
     };
     mascot(b, id, p, h * (1. - 0.18 * arrival), t);
     b.flush(ui.w, ui.h);
-}
-#[allow(clippy::too_many_arguments)]
-pub fn home(
-    ui: &Ui,
-    b: &mut Batch,
-    id: Track,
-    t: f32,
-    age: f32,
-    zh: bool,
-    best: u32,
-    duration: f32,
-) {
-    if id == Track::Matter {
-        reunion(b, ui, t, false);
-        ui.panel(
-            ui.left(),
-            339.,
-            ui.right() - ui.left(),
-            ui.bottom() - 339.,
-            0.,
-            0x101335,
-            203,
-        );
-    } else {
-        show_hero(ui, b, id, t, age);
-    }
-    let c = id.color();
-    ui.key(27., 19., "X", if zh { "设置" } else { "Settings" }, MINT);
-    ui.panel(497., 14., 123., 33., 14., INK, 190);
-    ui.key(504., 19., "SELECT", if zh { "EN" } else { "中文" }, MILK);
-    wordmark(ui, 164., 62., 1.17, zh);
-    ui.rect(187., 12., 264., 35., 16., 0x121535);
-    ui.key(
-        198.,
-        18.,
-        "START",
-        if zh {
-            "灯火之旅   三曲联奏"
-        } else {
-            "Story  /  Lanterns"
-        },
-        GOLD,
-    );
-    let baseline = if zh { 227. } else { 207. };
-    for j in 0..27 {
-        let height = 4.
-            + 13.
-                * (t * 4.3 + j as f32 * 0.64).sin().abs()
-                * (0.3 + 0.7 * (j as f32 * 0.92).cos().abs());
-        ui.rect(
-            58. + 8. * j as f32,
-            baseline - height / 2.,
-            4.6,
-            height,
-            2.,
-            mix(MINT, c, j as f32 / 26.),
-        );
-    }
-    ui.text(
-        164.,
-        baseline + 21.,
-        18.,
-        &format!("0{}  /  03      {}", id as usize + 1, clock(duration)),
-        c,
-    );
-    ui.fit_text(164., baseline + 40., 36., 298., id.name(zh), MILK);
-    ui.fit_text(164., baseline + 78., 18., 292., id.song(), 0xd9e6ff);
-    if best > 0 {
-        ui.text(
-            164.,
-            baseline + 101.,
-            16.,
-            &format!("{}   {best:07}", if zh { "最高分" } else { "BEST" }),
-            GOLD,
-        );
-    }
-    let y = 357.;
-    for (j, track) in TRACKS.iter().enumerate() {
-        let on = *track == id;
-        let x = 26. + j as f32 * 199.;
-        let (tint, fg) = if on {
-            (track.color(), INK)
-        } else {
-            (0x182258, 0xdce6ff)
-        };
-        let yy = y - if on { 5. } else { 0. };
-        ui.rect(x, yy + 5., 188., 54., 13., 0x0b1237);
-        ui.rect(x, yy, 188., 54., 13., tint);
-        ui.disc(x + 27., yy + 27., 17., if on { INK } else { 0x344380 });
-        ui.text(x + 27., yy + 15., 23., &format!("{}", j + 1), track.color());
-        ui.fit_text(x + 111., yy + 14., 24., 123., track.name(zh), fg);
-    }
-    ui.key(33., 435., "B", if zh { "退出" } else { "Quit" }, MILK);
-    ui.key(
-        250.,
-        435.,
-        "L1 / R1",
-        if zh { "选择曲目" } else { "Select track" },
-        MILK,
-    );
-    ui.key(509., 435., "A", if zh { "开始" } else { "Play" }, GOLD);
 }
 pub fn guide(ui: &Ui, b: &mut Batch, id: Track, t: f32, zh: bool) {
     show_hero(ui, b, id, t, 1.);
@@ -459,7 +322,7 @@ pub fn results(
 }
 
 pub fn story_end(ui: &Ui, b: &mut Batch, t: f32, zh: bool, points: u32, best: u32) {
-    reunion(b, ui, t, false);
+    reunion(b, ui, t);
     ui.text(
         164.,
         85.,
