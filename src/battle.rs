@@ -261,6 +261,7 @@ mod tests {
     use super::*;
     fn example(notes: &[(f32, i32)]) -> Song {
         Song {
+            title: "",
             duration: 8.,
             beats: (0..=16).map(|i| i as f32 * 0.5).collect(),
             lyrics: vec![],

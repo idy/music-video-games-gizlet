@@ -10,9 +10,12 @@ const sdk = process.env.GIZLET_INPUT_SDK;
 if (!sdk) throw Error("Use ./scripts/dev.sh test-web or set GIZLET_INPUT_SDK to device-input/web/src");
 const web = new URL("../dist/web/", import.meta.url);
 const standalone = "/pulse-parade/";
-const cartridge = "/play/github.com/idy/music-video-games-gizlet/v0.1.1/";
+const cartridge = "/play/github.com/idy/music-video-games-gizlet/v0.1.3/";
 const progress = "io.github.idy.pulse-parade.progress.v1";
 const chart = JSON.parse(await readFile(new URL("../assets/charts/matter.json", import.meta.url), "utf8"));
+const battle = JSON.parse(await readFile(new URL("../assets/tracks/004.json", import.meta.url), "utf8"));
+const library = JSON.parse(await readFile(new URL("../assets/library.json", import.meta.url), "utf8"));
+const systemOf = song => library.systems.findIndex((s, i) => i > 0 && s.tracks.includes(song));
 const gates = chart.notes.slice(0, 2);
 assert(gates.every(n => n.lane === 1), "The opening water gates changed");
 const types = {
@@ -101,56 +104,107 @@ async function play(browser, origin, hosted) {
   const screen = (name, timeout = 12_000) =>
     view.locator(`#canvas[data-screen="${name}"]`).waitFor({ timeout });
   const frame = () => hosted ? page.frame({ name: "game" }) : page.mainFrame();
-  const planet = (system, album, preview = false, paused = false, seconds = 0) =>
-    frame().waitForFunction(([system, album, preview, paused, seconds]) => {
-      const d = document.querySelector("#canvas").dataset;
-      return d.screen === "Home" && Number(d.system) === system && Number(d.album) === album &&
-        d.preview === String(preview) && d.previewPaused === String(paused) &&
-        (!preview ? Number(d.previewTrack) === -1 : (Number(d.previewTrack) === album && Number(d.previewTime) >= seconds));
-    }, [system, album, preview, paused, seconds]);
   const state = () => canvas.evaluate(c => ({
     choice: Number(c.dataset.choice), offset: Number(c.dataset.offset),
     screen: c.dataset.screen, paused: c.dataset.paused, time: Number(c.dataset.time),
     score: Number(c.dataset.score), cursor: Number(c.dataset.cursor),
+    mode: Number(c.dataset.mode), sorted: c.dataset.sorted, stars: Number(c.dataset.stars),
     system: Number(c.dataset.system), album: Number(c.dataset.album), preview: c.dataset.preview,
     previewPaused: c.dataset.previewPaused, previewTime: Number(c.dataset.previewTime),
   }));
+  // Acknowledge the highlighted game, song, sort order and audition together.
+  // A stale preview from the previous row cannot satisfy this check.
+  const selected = (name, mode, album, { preview = false, paused = false, seconds = 0, sorted = false } = {}) =>
+    frame().waitForFunction(expect => {
+      const d = document.querySelector("#canvas").dataset;
+      return d.screen === expect.name && Number(d.mode) === expect.mode &&
+        Number(d.system) === expect.system && Number(d.album) === expect.album &&
+        d.sorted === String(expect.sorted) && d.preview === String(expect.preview) &&
+        d.previewPaused === String(expect.paused) &&
+        (!expect.preview ? Number(d.previewTrack) === -1 :
+          Number(d.previewTrack) === expect.album && Number(d.previewTime) >= expect.seconds);
+    }, { name, mode, album, system: systemOf(album), preview, paused, seconds, sorted });
   const key = code => page.keyboard.press(code, { delay: 75 });
   const x = hosted ? "KeyV" : "KeyI";
   const y = hosted ? "KeyN" : "KeyU";
-  const listen = (system, album, seconds) => planet(system, album, true, false, seconds);
-  const select = async (code, system, album) => {
-    // These are one-step taps. Slow software rendering can delay keyup
-    // beyond menu repeat when Playwright schedules a timed keyboard hold.
-    // The SDK latches even a press released within the same frame.
-    await page.keyboard.press(code);
-    await listen(system, album, 0.10);
+  // A timed keyup can land after menu repeat on a slow software renderer.
+  // The SDK latches a same-tick press even after its source is released.
+  const direction = code => {
+    if (!hosted) return page.keyboard.press(code);
+    const buttons = {
+      ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
+      KeyQ: "l1", KeyE: "r1",
+    };
+    assert(buttons[code], `No host button for ${code}`);
+    return page.evaluate(button => {
+      window.host.press("menu-tap", button);
+      window.host.release("menu-tap");
+    }, buttons[code]);
   };
-  const pauseResume = async (system, album) => {
-    await listen(system, album, 0.55);
+  const listen = (name, mode, album, seconds = 0.10, sorted = false) =>
+    selected(name, mode, album, { preview: true, seconds, sorted });
+  const select = async (code, name, mode, album, sorted = false) => {
+    await direction(code);
+    await listen(name, mode, album, 0.10, sorted);
+  };
+  const openSongs = async (mode, album) => {
+    await key("Enter");
+    await screen("Songs");
+    await listen("Songs", mode, album);
+  };
+  const backHome = async (mode, album) => {
+    await key("KeyJ");
+    await selected("Home", mode, album);
+  };
+  const pauseResume = async (name, mode, album) => {
+    await listen(name, mode, album, 0.55);
     await key(x);
-    await planet(system, album, true, true);
+    await selected(name, mode, album, { preview: true, paused: true });
     const pausedAt = (await state()).previewTime;
     assert(pausedAt >= 0.55, "Pausing reset the audition");
     await page.waitForTimeout(240);
     assert.equal((await state()).previewTime, pausedAt, "Audition advanced while paused");
     await key(x);
-    await planet(system, album, true);
+    await listen(name, mode, album, 0);
     assert((await state()).previewTime >= pausedAt, "Resuming restarted the song");
-    await listen(system, album, pausedAt + 0.12);
+    await listen(name, mode, album, pausedAt + 0.12);
   };
-  // The host, game and compositor can tick at different rates. Wait for the
-  // actual highlighted row or calibration value before sending confirmation.
-  const move = async (direction, attribute, value) => {
-    await page.keyboard.press(direction);
+  const checkSort = async (mode, album) => {
+    const before = await state();
+    assert(Number.isInteger(before.stars) && before.stars >= 1 && before.stars <= 5);
+    await key(y);
+    await listen("Songs", mode, album, 0.10, true);
+    assert.equal((await state()).stars, before.stars, "Sorting changed the selected song's difficulty");
+    // Move toward the middle to avoid wrapping at either end of the ranked list.
+    const easier = before.stars > 1;
+    await direction(easier ? "ArrowUp" : "ArrowDown");
+    await frame().waitForFunction(old => {
+      const d = document.querySelector("#canvas").dataset;
+      return d.screen === "Songs" && d.sorted === "true" && Number(d.album) !== old &&
+        d.previewTrack === d.album && Number(d.previewTime) >= 0.10;
+    }, album);
+    const next = await state();
+    assert.equal(next.mode, mode);
+    assert.equal(next.system, systemOf(next.album));
+    assert(next.stars >= 1 && next.stars <= 5);
+    assert(easier ? next.stars <= before.stars : next.stars >= before.stars,
+      "The ranked list moved in the wrong direction");
+    await select(easier ? "ArrowDown" : "ArrowUp", "Songs", mode, album, true);
+    await key(y);
+    await listen("Songs", mode, album);
+  };
+  // Wait for the actual highlighted row or calibration value before confirming.
+  const move = async (code, attribute, value) => {
+    await direction(code);
     await view.locator(`#canvas[data-${attribute}="${value}"]`).waitFor();
   };
-  const exitSong = async () => {
+  const exitSong = async (destination, mode, album) => {
     await key("KeyP");
     await screen("Pause");
     await move("ArrowUp", "choice", 2);
     await key("Space");
-    await screen("Home");
+    if (destination === "Songs") await listen("Songs", mode, album);
+    else await selected("Home", mode, album);
   };
   const until = time => frame().waitForFunction(t => {
     const data = document.querySelector("#canvas").dataset;
@@ -178,7 +232,7 @@ async function play(browser, origin, hosted) {
     console.log(`STEM Music Battle • ${label}`);
     await page.goto(origin + (hosted ? "/player.html" : standalone));
     await screen("Home", bootTimeout);
-    await planet(0, 0);
+    await selected("Home", 0, 3);
     if (hosted) {
       assert.equal(await view.locator("html.hosted").count(), 1);
       assert.equal(await view.locator(".grip:visible").count(), 0);
@@ -198,39 +252,51 @@ async function play(browser, origin, hosted) {
     }
 
     await key("KeyO");
-    await saved({ zh: true, system: 0, album: 0 });
-    // The map opens on menu music. X starts the highlighted song in place.
-    await planet(0, 0);
+    await saved({ zh: true, planet: 0, system: 1, album: 3, picks: [3, 0, 1, 2] });
+    await selected("Home", 0, 3);
     await key(x);
-    await listen(0, 0, 0.12);
+    await listen("Home", 0, 3);
     await key(y);
     await screen("Settings");
     assert.equal((await state()).preview, "false", "Audition continued in settings");
     await move("ArrowRight", "offset", 10);
     await key("KeyJ");
-    await screen("Home");
+    await selected("Home", 0, 3);
     await saved({ zh: true, offset: 10 });
 
-    // Change planets while playing and while paused. Both transitions
-    // should start a fresh audition when the new planet settles.
-    await select("ArrowRight", 0, 1);
-    await pauseResume(0, 1);
-    await select("ArrowRight", 0, 2);
+    // Each planet selects a game and auditions that game's remembered song.
+    // Moving away while paused must start the next song unpaused.
+    await select("ArrowRight", "Home", 1, 0);
+    await pauseResume("Home", 1, 0);
+    await select("ArrowDown", "Home", 2, 1);
     await key(x);
-    await planet(0, 2, true, true);
-    await select("ArrowLeft", 0, 1);
-    await select("ArrowLeft", 0, 0);
-    await select("KeyE", 1, 3);
-    await select("KeyQ", 0, 0);
-    await select("ArrowDown", 1, 3);
-    await select("ArrowRight", 1, 4);
-    await pauseResume(1, 4);
+    await selected("Home", 2, 1, { preview: true, paused: true });
+    await select("KeyE", "Home", 3, 2);
+    await select("KeyQ", "Home", 2, 1);
+    await select("ArrowUp", "Home", 1, 0);
+    await select("ArrowLeft", "Home", 0, 3);
+
+    await openSongs(0, 3);
+    await select("ArrowRight", "Songs", 0, 26);
+    await select("ArrowLeft", "Songs", 0, 3);
+    await select("KeyE", "Songs", 0, 26);
+    await select("KeyQ", "Songs", 0, 3);
+    await select("ArrowDown", "Songs", 0, 4);
+    await pauseResume("Songs", 0, 4);
+    await checkSort(0, 4);
     await key("Enter");
-    await screen("Guide");
-    assert.equal((await state()).preview, "false", "Audition continued into the guide");
+    await selected("Guide", 0, 4);
     await key("KeyJ");
-    await planet(1, 4);
-    await saved({ zh: true, offset: 10, system: 1, album: 4 });
+    await listen("Songs", 0, 4);
+    await backHome(0, 4);
+
+    // Persist a non-default planet and pick, independently of Battle's song.
+    await select("ArrowLeft", "Home", 3, 2);
+    await openSongs(3, 2);
+    await select("ArrowDown", "Songs", 3, 48);
+    await backHome(3, 48);
+    const remembered = { offset: 10, planet: 3, system: 4, album: 48, picks: [4, 0, 1, 48] };
+    await saved({ zh: true, ...remembered });
 
     if (hosted) {
       const navigation = page.waitForEvent("framenavigated", {
@@ -242,24 +308,36 @@ async function play(browser, origin, hosted) {
       await page.reload();
     }
     await screen("Home", bootTimeout);
-    await planet(1, 4);
+    await selected("Home", 3, 48);
     if (!hosted) await canvas.click();
     await key("KeyO");
-    await saved({ zh: false, offset: 10, system: 1, album: 4 });
-    console.log(`${label} • viewport, controls, autoplay, pause/resume and restored system/song/language/timing checked`);
+    await saved({ zh: false, ...remembered });
+    console.log(`${label} • controls, previews, difficulty order and restored game/song/language/timing checked`);
 
-    // Y starts a demo from the guide even though it opens settings on Home.
+    // A non-classic Penguin song and Battle's independent selection must
+    // both survive the reload. Demo input comes from the selected game.
+    await openSongs(3, 48);
     await key("Enter");
-    await screen("Guide");
+    await selected("Guide", 3, 48);
     await key(y);
-    await screen("Play");
     await until(0.12);
-    assert.equal((await state()).album, 4, "Demo launched the wrong planet");
-    await exitSong();
-    await planet(1, 4);
-    await select("ArrowUp", 0, 0);
-    console.log(`${label} • STEM Institute guide, demo and return to Featured checked`);
+    await selected("Play", 3, 48);
+    await exitSong("Songs", 3, 48);
+    await backHome(3, 48);
+    await select("ArrowRight", "Home", 0, 4);
+    await openSongs(0, 4);
+    await key("Enter");
+    await selected("Guide", 0, 4);
+    await key(y);
+    await selected("Play", 0, 4);
+    await until(battle.notes[0].t + 0.12);
+    assert((await state()).score > 0, "The Battle demo missed its opening note");
+    await exitSong("Songs", 0, 4);
+    await backHome(0, 4);
+    console.log(`${label} • adapted Penguin song, Battle demo and song selection checked`);
 
+    await select("ArrowRight", "Home", 1, 0);
+    await openSongs(1, 0);
     if (hosted) {
       await page.evaluate(() => window.host.press("player-pad", "a"));
       try { await screen("Guide"); }
@@ -268,9 +346,9 @@ async function play(browser, origin, hosted) {
       await page.locator('[data-button="a"]').tap();
       await screen("Guide");
     }
-    assert.equal((await state()).preview, "false", "Classic guide left the map song playing");
+    await selected("Guide", 1, 0);
     await key("Enter");
-    await screen("Play");
+    await selected("Play", 1, 0);
     assert.equal((await state()).score, 0);
     // The song clock, not a wall-clock sleep, decides when to tap. A second
     // water gate is available if a slow software renderer skipped the first.
@@ -302,8 +380,9 @@ async function play(browser, origin, hosted) {
     await screen("Play");
     await until(0.12);
     assert.equal((await state()).score, 0, "Restart carried the old score");
-    await exitSong();
-    await select("KeyE", 1, 3);
+    await exitSong("Songs", 1, 0);
+    await backHome(1, 0);
+    await select("ArrowLeft", "Home", 0, 4);
     await key("KeyP");
     await screen("Film");
     await frame().waitForFunction(() => Number(document.querySelector("#canvas").dataset.time) > 0.3);
@@ -313,7 +392,7 @@ async function play(browser, origin, hosted) {
     await key("KeyP");
     await screen("Play");
     await until(0.12);
-    await exitSong();
+    await exitSong("Home", 0, 4);
     console.log(`${label} • Lanterns, skip, play, pause and exit checked`);
     assert.deepEqual(errors, []);
     console.log(`${label} • pause, resume, results, best score, restart and exit checked`);

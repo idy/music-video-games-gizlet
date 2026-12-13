@@ -9,6 +9,7 @@ const SEA: u32 = 0x1483ba;
 
 #[derive(Clone, Copy)]
 struct Atmosphere {
+    cue: f32,
     dusk: f32,
     sunrise: f32,
     escape: f32,
@@ -16,6 +17,7 @@ struct Atmosphere {
 impl Atmosphere {
     fn at(t: f32) -> Self {
         Self {
+            cue: t,
             dusk: smooth((t - 70.82) / 3.46) * (1. - smooth((t - 83.47) / 3.08)),
             sunrise: smooth((t - 116.83) / 1.53),
             escape: smooth((t - 115.14) / 2.94),
@@ -38,7 +40,7 @@ pub(super) struct Track {
 
 impl Track {
     pub(super) fn new(distance: f32, pace: f32, f: &Frame, run: &Run) -> Self {
-        let sky = Atmosphere::at(f.t);
+        let sky = Atmosphere::at(f.cue(COURSE_SECONDS));
         Self {
             sky,
             distance,
@@ -60,8 +62,8 @@ impl Track {
         let push = self.hit * (self.hit * PI).sin();
         let jolt = self.hurt * (t * 61.).sin() + 0.39 * push * (83. * t).sin();
         let dawn = self.sky.sunrise;
-        let pair = 1. - smooth((t - 6.026) / 2.23) + dawn;
-        let breathe = smooth((t - 117.54) / 3.83);
+        let pair = 1. - smooth((self.sky.cue - 6.026) / 2.23) + dawn;
+        let breathe = smooth((self.sky.cue - 117.54) / 3.83);
         let y = 4.05 - 0.58 * self.pace + 0.08 * jolt + 0.144 * push - 0.46 * dawn;
         let z = 7.41 - 0.68 * self.pace - 0.4 * push + self.hurt * 0.27 + 1.72 * breathe;
         let lens = 47.6 + self.pace * 5.1 - 1.07 * push - 4.2 * breathe;
@@ -84,7 +86,7 @@ impl Track {
         );
         self.sky.draw(b, t, self.distance, self.bend);
         self.road(b, f.pulse);
-        self.laboratory(b, t);
+        self.laboratory(b, f);
         self.streaks(b);
     }
 
@@ -233,7 +235,8 @@ impl Track {
         }
     }
 
-    fn laboratory(&self, b: &mut Batch, t: f32) {
+    fn laboratory(&self, b: &mut Batch, f: &Frame) {
+        let t = f.t;
         for side in 0..2 {
             let s = side as f32 * 2. - 1.;
             let step = 17.7;
@@ -243,7 +246,11 @@ impl Track {
                 let d = i as f32 * step - travel.rem_euclid(step);
                 // Stop placing new lab stations past the final gate, so
                 // the remaining equipment streams naturally out of view.
-                if d < -3. || t + d / (8. + 18. * self.pace) > 116.64 {
+                let arrival = Frame {
+                    t: t + d / (8. + 18. * self.pace),
+                    ..*f
+                };
+                if d < -3. || arrival.cue(COURSE_SECONDS) > 116.64 {
                     continue;
                 }
                 let j = (i + tick + side * 2).rem_euclid(4);
@@ -520,13 +527,13 @@ impl Atmosphere {
                 mist(b, c, 6.32, 4.28, cloud, underside);
             }
         }
-        if t > 116.36 {
+        if self.cue > 116.36 {
             self.finale(b, t);
         }
     }
 
     fn finale(self, b: &mut Batch, t: f32) {
-        let u = sat((t - 116.36) / 1.714);
+        let u = sat((self.cue - 116.36) / 1.714);
         if u < 1. {
             // The wind opens a gap in the canopy. Lower wisps move along
             // the shoulders of the road, well clear of the crossing line.

@@ -1,25 +1,34 @@
 # STEM Music Battle
 
-Pick a planet, listen to the beat and try to outscore the computer. All **147 full songs** come with the game, including 105 in English and 42 in Chinese. Play offline on your handheld.
+Try *Penguin Step Party* on two different planets. On Rhythm Battle, race a computer rival to hit each note. On Penguin Party, lead a dance crew and freeze when the singer calls it out.
 
-## Find your song
+Pick any of **147 full songs** on any of **four planets**. That’s **588 ways to play**. All 15 albums come with the game, with 105 songs in English and 42 in Chinese. Play offline on your handheld.
 
-Use **Up / Down** or **L1 / R1** to explore 16 star systems. Fifteen are albums. Try *Binary Boogie* among the 25 songs in STEM Institute, then hop over to Animal Moves for *Penguin Step Party*.
+## Pick your planet
 
-Press **Left / Right** to switch planets. The map opens with menu music. Press **X** to hear the selected song, or switch planets or systems and the new song starts automatically. Listen to the whole track if you like. X pauses and resumes it.
+On Home, press **Left / Right** or **L1 / R1** to choose a game. Press **A** to open Songs.
 
-Press **A** to leave the map, stop playback and fly to the song guide. Press A again to play, Y for a demo or B to go back.
+- **Rhythm Battle** — Outscore the computer. The four lanes use L1, Left, A and R1. Hit paired notes together.
+- **Matter Run** — Switch between ice, water, vapor and plasma. Press A on the beat to clear each gate.
+- **Spectrum Slide** — Steer left and right to collect stars and slip through gaps in the gates.
+- **Penguin Party** — Step with L1 and R1, flap with Left and clap with A. Land your moves to bring more penguins onto the ice.
 
-## Take on the computer
+## Find a song at your pace
 
-Every song in the albums has a four-key battle. From left to right, the lanes use **L1, Left, A and R1**. When two notes arrive at the same time, hit both keys together. Your opponent runs on your device.
+Press **Up / Down** to pick a song or hold to scroll. **Left / Right** or **L1 / R1** changes albums. Press **Y** to see all 147 songs from easiest to hardest, then press it again to return to album order.
+
+One to five stars compare songs within your current game. The rating takes account of action density, busy passages, changes of direction or form and paired notes. Try the same song on another planet and see how its challenge changes.
+
+On Home and Songs, the selected track starts automatically after you switch. **X** plays, pauses or resumes the full song. Each planet remembers your last pick and keeps a best score for each song.
+
+Press **Start** in Songs to play immediately, **A** for the guide or **B** to return Home. In the guide, **A** plays, **Y** shows a demo and **B** returns to Songs. Demos leave your scores untouched. During play, press **Start** to pause or resume.
 
 ## Lanterns
 
-The sixteenth system gives three songs a second way to play, with lyrics that light up word by word. Change form in *Matter Run*, steer a glider through the gates in *Spectrum Slide* and lead a dance crew in *Penguin Party*.
+Press **Start** on Home to follow two paper lanterns through the three original routines. *Solid, Liquid, Gas, Plasma*, *Slide Down the Spectrum* and *Penguin Step Party* keep their custom moves timed to the words in their original games. Other pairings follow the beat and accents of the recording.
 
-Press **Start** on the map to follow two paper lanterns through all three songs in one story. When the boats meet, press A to send your lantern.
+If your energy runs out in the story, it refills so you can reach the reunion. When the boats meet, press **A** to send your lantern. Lanterns keeps a separate story score.
 
-On the map, Select changes language and Y opens sound and timing settings. Start pauses a song. Your profile keeps separate records for battles, classic solo games and the story.
+On Home, **Select** changes language and **Y** opens sound and timing settings.
 
-Original game by idy. Music and lyrics from Haivivi Library. Classic timing data adapted from GizClaw Music Video Games. Full credits and license notices are included.
+Original code and art by idy under MIT. Haivivi Library recordings and lyrics remain under their owners’ rights. Classic timing data adapted from GizClaw Music Video Games under BSD-3-Clause. Credits and license notices are included.

@@ -4,31 +4,44 @@
 
 ![STEM Music Battle](store/cover.png)
 
-Fly to a song planet and challenge the computer to a four-key rhythm battle. The offline cartridge includes **147 full songs** across 15 albums, with 105 in English and 42 in Chinese. Start with *Binary Boogie* in STEM Institute, try *月亮变变变* in 科学儿歌, or wind down with *One More Hug*.
+**Pick a game, then pick a song.** In version 0.1.3, each of the four planets has its own way to play all 147 songs. That gives you **588 combinations** on one offline cartridge. The 15 albums include 105 songs in English and 42 in Chinese.
 
-| Explore the 3D map | Beat the computer's score |
+| Home · Choose a game | Songs · Choose a recording |
 | --- | --- |
-| ![Song planets on the star map](store/home.png) | ![Four-key rhythm battle](store/battle.png) |
+| ![The four game planets](store/home.png) | ![Song picker with difficulty ratings](store/songs.png) |
 
-## Pick a song
+## The four planets
 
-1. Use **Up / Down** or **L1 / R1** to switch between 16 systems. Each album has its own system, including the 25 songs of STEM Institute. The extra **Lanterns** system brings back the three classic games.
-2. Press **Left / Right** to change planets. The map opens with menu music. Press **X** to hear the current song, or switch planets or systems to start the new song automatically once the map settles. You can listen to the full track. X pauses and resumes playback.
-3. Press **A** to fly to the planet and open its guide. Leaving the map stops the song. Press **A** again to play, **Y** to watch a demo or **B** to return to the map.
+| Rhythm Battle | Matter Run |
+| --- | --- |
+| ![Four lanes against a computer opponent](store/battle.png) | ![An ice runner breaking through a gate](store/matter.png) |
+| Outscore a computer rival on your device. From left to right, the lanes use **L1, Left, A, R1**. Press both buttons together for a chord. | Pick the right form for each gate, then hit **A** on the beat. **Left** selects ice, **Down** water, **Up** vapor and **Right** plasma. |
+| **Spectrum Slide** | **Penguin Party** |
+| ![A glider flying through the light tunnel](store/spectrum.png) | ![Penguins dancing on the ice](store/penguin.png) |
+| Tap **Left / Right** to change lanes or hold to steer. Collect stars and aim for the gaps in the gates. | Step with **L1 / R1**, flap with **Left** and clap with **A**. Land paired notes together and keep hitting cues to grow your dance crew. |
 
-Every song in the 15 albums has a battle chart. Match the four lanes with **L1, Left, A, R1** and hit paired notes together. The opponent runs on your device. Battle scores, classic solo scores and the Lanterns story total have separate records. Demos leave your records untouched.
+## Choose a song
 
-## Lanterns · 灯火之旅
+1. On **Home**, press **Left / Right** or **L1 / R1** to pick a planet. Press **A** to open **Songs**. Each planet remembers its last selection.
+2. In **Songs**, use **Up / Down** to move through the list. Hold to scroll. **Left / Right** or **L1 / R1** switches albums and returns to album order.
+3. Press **Y** to see all 147 songs from easiest to hardest for this game. Press **Y** again to return to the selected song’s album.
+4. Press **Start** to play immediately, or **A** to open the guide. In the guide, **A** starts a round, **Y** shows a demo and **B** returns to Songs. From Songs, **B** returns Home.
 
-Choose a planet in Lanterns to play a classic with word-by-word lyrics. To battle on the same recording, find it in its original album.
+**Listening.** The game opens with menu music. Changing planets, albums or songs starts the new selection once you stop scrolling. On Home and Songs, **X** plays the full song, pauses it or resumes where you stopped.
 
-| Matter Run | Spectrum Slide | Penguin Party |
+**Difficulty.** One to five stars compare songs **within the selected game**. The rating accounts for the number of actions per second and the busiest four-second passages. Depending on the game, it also weighs chords, repeated taps, changes of form, steering distance and reversals. A song that feels easy to glide through can be a tough four-key battle.
+
+## The original routines and Lanterns
+
+Three pairings keep their hand-authored charts and choreography timed to the words. For every other combination the game uses beats and accents measured from the recording. For example, the call to **Freeze** belongs to the original *Penguin Step Party* routine. Other songs on Penguin Party keep the dance going through that part of the track.
+
+| Planet | Original song | Album |
 | --- | --- | --- |
-| ![An ice runner smashing a wall](store/matter.png) | ![A glider in the light tunnel](store/spectrum.png) | ![Penguins dancing on the ice](store/penguin.png) |
-| Change form at 66 gates. Left selects ice, Down water, Up vapor and Right plasma. Time A at each gate. | Tap Left or Right to change lanes or hold to steer. Catch stars and slip through the gaps in 23 gates. | Step with L1 and R1, flap with Left and clap with A. Hit paired notes together and stop on Freeze. |
-| *Solid, Liquid, Gas, Plasma* · STEM Institute | *Slide Down the Spectrum* · STEM Institute | *Penguin Step Party* · Animal Moves |
+| Matter Run | *Solid, Liquid, Gas, Plasma* | STEM Institute |
+| Spectrum Slide | *Slide Down the Spectrum* | STEM Institute |
+| Penguin Party | *Penguin Step Party* | Animal Moves |
 
-Press **Start on the map** to follow two paper lanterns through all three songs in an eight-minute story. An empty gauge refills so you can reach the reunion. During a scene, Start skips and B returns to the map. At the final prompt, press A to send your lantern.
+Press **Start on Home** to follow two paper lanterns through all three original routines in an eight-minute story. The energy gauge refills if you run out. During a scene, **Start** skips ahead and **B** returns Home. When the boats meet, press **A** at the prompt to send your lantern.
 
 | On the river | Beyond the tunnel | Back together |
 | --- | --- | --- |
@@ -38,16 +51,18 @@ Press **Start on the map** to follow two paper lanterns through all three songs 
 
 | Gizlet | Default keyboard | Action |
 | --- | --- | --- |
-| D-pad | Arrows or WASD | Navigate the map and menus. Left is the second battle lane. |
-| L1 / R1 | Q / E | Switch systems or play the outer battle lanes |
-| A | Space, Enter or K | Confirm or play the third battle lane |
-| B | Backspace or J | Go back or open the pause menu |
-| X / Y | I / U | X plays, pauses or resumes the map song. Y opens settings on the map or plays a demo from the guide. |
-| Select / Start | O / P | Change language / start Lanterns on the map. Start pauses or resumes a song. |
+| D-pad | Arrows or WASD | Navigate, change form, steer or use the second lane |
+| L1 / R1 | Q / E | Change planets or albums, hit the outer lanes or step |
+| A | Space, Enter or K | Confirm, act on the beat, clap or send a lantern |
+| B | Backspace or J | Go back or pause during play |
+| X | I | Play, pause or resume the selected song on Home or Songs |
+| Y | U | Open settings on Home, change the order in Songs or watch a demo from the guide |
+| Select | O | Switch the interface language on Home |
+| Start | P | Start Lanterns on Home, play immediately from Songs, skip a story scene or pause and resume during play |
 
-The left stick also navigates and steers. In settings, Left and Right adjust chart delay in 10 ms steps and A resets it. Positive delay moves notes and judgments later. B or Start saves and returns.
+The left stick also navigates and steers. Open settings with **Y** on Home to toggle sound or adjust timing. On the timing row, **Left / Right** changes the delay in 10 ms steps and **A** resets it. Positive delay moves notes and judgments later. **B** or **Start** saves and returns.
 
-Controls use [gizlet/device-input](https://github.com/gizlet/device-input), including Launcher mappings and A/B swap. The interface follows `GIZLET_LANG` on first launch. Progress lives under `GIZLET_SAVE_DIR`, in `save/` on desktop or in the web player's profile.
+Each game and song pairing has its own best score. Lanterns saves a separate story total. Demos leave all records untouched. Controls use [gizlet/device-input](https://github.com/gizlet/device-input), including Launcher mappings and A/B swap. The first launch uses `GIZLET_LANG`. Progress lives under `GIZLET_SAVE_DIR`, in `save/` on desktop or in the web player’s profile.
 
 Upgrading from Pulse Parade keeps your saves. The package ID remains `io.github.idy.pulse-parade`, the executable is `pulse-parade` and the web save key remains `io.github.idy.pulse-parade.progress.v1`.
 
@@ -77,11 +92,12 @@ web/node_modules/.bin/playwright install chromium
 
 ## Architecture and validation
 
-- `src/main.rs` and `src/app.rs` handle lifecycle, controls, settings and saves. `src/atlas.rs` draws the planet map, `src/library.rs` loads the catalog and `src/battle.rs` runs four-key matches.
-- `src/arcade.rs` coordinates the classic games. `src/game.rs` reads their timing and lyrics from `assets/charts`. `src/sound.rs` decodes Opus ahead of the audio callback and tracks song time from consumed PCM frames.
+- `src/main.rs` and `src/app.rs` handle lifecycle, controls, settings and saves. `src/atlas.rs` draws the planets and song picker. `src/library.rs` selects each arrangement, computes its difficulty and orders the songs for each mode.
+- `src/arcade.rs` routes play to `src/battle.rs`, `src/matter.rs`, `src/spectrum.rs` and `src/penguin.rs`. `src/game.rs` reads the three original charts and lyrics from `assets/charts`. `src/sound.rs` decodes Opus ahead of the audio callback and tracks song time from consumed PCM frames.
 - `src/stage.rs` streams 3D geometry through rotating GPU buffers. `src/lobby.rs` and `src/hud.rs` draw menus, results and in-game overlays. `src/film.rs` stages the four Lanterns scenes.
-- The catalog and battle charts ship with the game. To regenerate them from an authorized local copy of the Haivivi Music folder, install FFmpeg with libopus and run `uv run --with numpy --with scipy python scripts/library.py PATH/TO/Music`. The script tracks beats and musical accents, writes `assets/library.json` and prepares charts and audio in `assets/tracks/`. The three classics reuse their existing audio and beat grids.
+- The catalog, four-lane charts and recordings ship with the game. Each adventure adapts the four-lane charts at runtime for its other 146 songs. To regenerate them from an authorized local copy of the Haivivi Music folder, install FFmpeg with libopus and run `uv run --with numpy --with scipy python scripts/library.py PATH/TO/Music`. The script tracks beats and musical accents, writes `assets/library.json` and prepares charts and audio in `assets/tracks/`. The three classics reuse their existing audio and beat grids.
 - Regenerate the Lanterns score with `uv run --with numpy --with scipy python scripts/score.py`. After changing Chinese strings, run `python3 scripts/glyphs.py`. Run `./store/capture.sh` for fresh artwork and screenshots.
+- Run `cargo fmt --check` and `cargo clippy --locked --all-targets`. For a full decode of the 144 additional recordings, run `cargo test --release --locked full_catalog_decode -- --ignored`. Check the packaged files and hashes with `python3 scripts/verify.py` after building the cartridges.
 - Use `PULSE_NO_MSAA=1 PULSE_SIZE=640x480 PULSE_BENCH=600 ./scripts/dev.sh run` for uncapped scene timings. Use `PULSE_SIZE=640x480 PULSE_SOAK=1 ./scripts/dev.sh run` for normal-speed playback of the three classics with output muted after mixing. The soak reports frame times, clock drift and audio underruns.
 - Check offline launch, speaker timing, shoulder chords, focus changes, saves and Launcher return on a handheld. Desktop timings cannot establish handheld latency or GPU performance. The same package supports 640×480 and 1024×768.
 
@@ -89,4 +105,4 @@ Pushes to `main` publish development builds. Tags matching the version in `gizle
 
 ## Credits
 
-Original code and procedural artwork by idy under [MIT](LICENSE). Music and lyrics from Haivivi Library retain their own rights. The three classic charts use timing data adapted from GizClaw Music Video Games under BSD-3-Clause. See [asset credits](ASSETS.md) and [notices](assets/licenses).
+Original code, procedural artwork and the Lanterns score by idy are licensed under [MIT](LICENSE). The Haivivi Library recordings and lyrics remain under their respective owners’ rights. The three classic charts use timing data adapted from GizClaw Music Video Games under BSD-3-Clause. See [asset credits](ASSETS.md) and [notices](assets/licenses).

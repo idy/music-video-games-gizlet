@@ -9,7 +9,9 @@ pub fn clock(t: f32) -> String {
 pub fn draw(f: &Frame, ui: &Ui, id: Track, run: &Run) {
     let zh = f.zh;
     let col = id.color();
-    let hush = id == Track::Penguin && (95.4..100.38).contains(&f.t);
+    let hush = id == Track::Penguin
+        && f.song.notes.first().is_some_and(|n| n.flags & 4 == 0)
+        && (95.4..100.38).contains(&f.t);
     if !hush {
         let l = ui.left().max(-80.) + 12.;
         let r = 640. - l;
@@ -101,9 +103,14 @@ pub fn draw(f: &Frame, ui: &Ui, id: Track, run: &Run) {
             (Track::Penguin, false) => "L1   Left   A   R1     Dance to the notes",
             (Track::Penguin, true) => "L1   左   A   R1    跟着音符跳舞",
         };
-        let w = ui.width(20., msg) + 30.;
+        let msg = if f.t >= 8. && !f.song.title.is_empty() && f.song.lyrics.is_empty() {
+            f.song.title
+        } else {
+            msg
+        };
+        let w = ui.width(20., msg).min(560.) + 30.;
         ui.panel(320. - w * 0.5, 432., w, 33., 14., INK, 208);
-        ui.text(320., 438., 20., msg, MILK);
+        ui.fit_text(320., 438., 20., 560., msg, MILK);
     }
     ui.rect(
         ui.left(),

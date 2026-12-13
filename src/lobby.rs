@@ -170,7 +170,8 @@ fn show_hero(ui: &Ui, b: &mut Batch, id: Track, t: f32, age: f32) {
     mascot(b, id, p, h * (1. - 0.18 * arrival), t);
     b.flush(ui.w, ui.h);
 }
-pub fn guide(ui: &Ui, b: &mut Batch, id: Track, t: f32, zh: bool) {
+pub fn guide(ui: &Ui, b: &mut Batch, id: Track, t: f32, zh: bool, index: usize) {
+    let original = id as usize == index;
     show_hero(ui, b, id, t, 1.);
     let c = id.color();
     ui.print(
@@ -205,12 +206,26 @@ pub fn guide(ui: &Ui, b: &mut Batch, id: Track, t: f32, zh: bool) {
         (Track::Penguin, true) => [
             ("L1 / R1", "左脚和右脚踩拍"),
             ("左 / A", "展翅和拍手"),
-            ("双键", "两键同时按  定住时别动"),
+            (
+                "双键",
+                if original {
+                    "两键同时按  定住时别动"
+                } else {
+                    "成对音符要一起按"
+                },
+            ),
         ],
         (Track::Penguin, false) => [
             ("L1 / R1", "Step with the left or right foot"),
             ("LEFT / A", "Flap or clap on the beat"),
-            ("PAIRS", "Hit both! Stay still on Freeze"),
+            (
+                "PAIRS",
+                if original {
+                    "Hit both! Stay still on Freeze"
+                } else {
+                    "Hit both notes together"
+                },
+            ),
         ],
     };
     for (j, (key, tip)) in rows.iter().enumerate() {
@@ -230,7 +245,24 @@ pub fn guide(ui: &Ui, b: &mut Batch, id: Track, t: f32, zh: bool) {
         (Track::Penguin, true) => "跟随落下的音符。每命中十次，舞队就会壮大。",
         (Track::Penguin, false) => "Play as the notes land. Every ten hits grow your dance crew.",
     };
-    ui.fit_text(320., 370., 22., 550., tip, MILK);
+    let tip = if id == Track::Penguin && !original {
+        if zh {
+            "跟着节拍，持续命中让舞队壮大。"
+        } else {
+            "Keep hitting notes to grow your dance crew."
+        }
+    } else {
+        tip
+    };
+    ui.fit_text(
+        320.,
+        357.,
+        20.,
+        550.,
+        &crate::library::catalog().tracks[index].title,
+        c,
+    );
+    ui.fit_text(320., 383., 19., 550., tip, MILK);
     ui.key(32., 436., "B", if zh { "返回" } else { "Back" }, MILK);
     ui.key(261., 436., "Y", if zh { "演示" } else { "Demo" }, MINT);
     ui.key(

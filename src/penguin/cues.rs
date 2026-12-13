@@ -105,13 +105,14 @@ impl Game {
         let hit = fade(age, 0.32);
         let miss = fade(f.t - self.missed[lane], 0.43);
         let press = fade(f.t - self.pressed[lane], 0.13);
-        let locked = (FREEZE..SWAY).contains(&f.t);
+        let lyrics = self.routine.cues(f.t).lyrics;
+        let locked = (FREEZE..SWAY).contains(&lyrics);
         let light = if locked {
             0x92beef
         } else {
             mix(color, 0xff5d79, miss)
         };
-        let active = (FEVER..LAST_CHORUS).contains(&f.t);
+        let active = (FEVER..LAST_CHORUS).contains(&lyrics);
         let pulse = if active { f.pulse } else { 0.0 };
 
         ui.line(high.x, high.y, at.x, at.y, 11.0, INK);
@@ -188,17 +189,21 @@ impl Game {
         }
     }
 
-    pub(super) fn guides(&self, f: &Frame, ui: &Ui) {
-        // There are no chart notes during the break or the closing bow.
-        // Let the four rails slide out, revealing the full horizon.
-        let hide = passage(
-            f.t,
+    pub(super) fn hide_rails(cue: Cues) -> f32 {
+        passage(
+            cue.lyrics,
             FREEZE - 0.38,
             FREEZE + 0.12,
             FEVER - 0.59,
             FEVER - 0.06,
         )
-        .max(smooth((f.t - GRAND + 0.13) / 0.49));
+        .max(smooth((cue.bow - GRAND + 0.13) / 0.49))
+    }
+
+    pub(super) fn guides(&self, f: &Frame, ui: &Ui) {
+        // There are no chart notes during the break or the closing bow.
+        let cue = self.routine.cues(f.t);
+        let hide = Self::hide_rails(cue);
         if hide < 1.0 {
             for lane in 0..4 {
                 self.rail_and_pad(f, ui, lane, (177.0 - ui.left()) * hide);
@@ -214,14 +219,14 @@ impl Game {
             let k = 1.0 - (n.t - f.t) / LEAD;
             note(ui, n.lane as usize, k, n.flags);
         }
-        let t = f.t;
+        let t = cue.lyrics;
         let say = |en: &str, zh: &str, c: u32, y: f32, w: f32| {
             ui.rect(320.0 - w * 0.5, y, w, 35.0, 17.5, INK);
             ui.text(320.0, y + 5.0, 21.0, if f.zh { zh } else { en }, c);
         };
-        if t < 6.23 {
+        if cue.intro < 6.23 {
             say("Try the four pads!", "试试四个按键", 0xffe784, 363.0, 237.0);
-        } else if t < 7.74 {
+        } else if cue.intro < 7.74 {
             say("Step on the beat!", "跟着节拍踏步", WHITE, 363.0, 222.0);
         } else if (FREEZE..SWAY).contains(&t) {
             if self.freeze == Freeze::Broken {

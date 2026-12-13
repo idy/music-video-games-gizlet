@@ -38,14 +38,16 @@ pub struct Note {
     pub lane: i32,
     pub flags: u32,
 }
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Debug, Clone)]
 pub struct Word {
     pub s: f32,
     pub e: f32,
     pub text: String,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 pub struct Song {
+    #[serde(skip)]
+    pub title: &'static str,
     pub duration: f32,
     pub beats: Vec<f32>,
     pub notes: Vec<Note>,
@@ -88,6 +90,16 @@ pub struct Frame<'a> {
     pub auto: bool,
     pub song: &'a Song,
     pub zh: bool,
+}
+impl Frame<'_> {
+    /// Song-relative time for authored scenery only. Inputs and notes stay on the real clock.
+    pub fn cue(&self, original_duration: f32) -> f32 {
+        if (self.song.duration - original_duration).abs() < 0.001 {
+            self.t
+        } else {
+            self.t * original_duration / self.song.duration
+        }
+    }
 }
 #[derive(Clone, Copy, Default)]
 pub struct Pad {

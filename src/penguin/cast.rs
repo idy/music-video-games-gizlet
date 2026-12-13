@@ -44,22 +44,24 @@ impl Game {
     fn pose(&self, f: &Frame, run: &Run, dancer: usize) -> Pose {
         let delay = dancer as f32 * 0.048;
         let t = f.t - delay;
-        let beat = f.beat - delay * 2.65;
-        let quiet = night(f.t);
-        let hush = passage(t, 94.83, 95.55, 100.20, 100.64);
-        let swell = passage(t, 106.38, 106.90, 107.13, 107.47);
-        let finale = smooth((t - GRAND) / 0.45);
-        let fever = (FEVER..LAST_CHORUS).contains(&f.t);
-        let mut times = if dancer == 0 { self.pressed } else { self.hit };
+        let cue = self.routine.cues(t);
+        let beat = f.beat - delay * self.routine.beats_per_second;
+        let quiet = night(self.routine.cues(f.t).lyrics);
+        let hush = passage(cue.lyrics, 94.83, 95.55, 100.20, 100.64);
+        let swell = passage(cue.lyrics, 106.38, 106.90, 107.13, 107.47);
+        let finale = smooth((cue.bow - GRAND) / 0.45);
+        let fever = !self.routine.catalog && (FEVER..LAST_CHORUS).contains(&f.t);
+        let times = if dancer == 0 { self.pressed } else { self.hit };
+        let mut ages = times.map(|at| t - at);
         // A call and response in the unscored intro teaches clap and step.
-        if t < 7.5 {
+        if cue.intro < 7.5 {
             for (i, at) in [5.05_f32, 2.72, 3.49, 5.76].into_iter().enumerate() {
-                if t >= at {
-                    times[i] = times[i].max(at);
+                if cue.intro >= at {
+                    ages[i] = ages[i].min(cue.intro - at);
                 }
             }
         }
-        let [left, flap, clap, right] = times.map(|at| t - at);
+        let [left, flap, clap, right] = ages;
         let step = gesture(right, 0.075, 0.34) - gesture(left, 0.075, 0.34);
         let mut lift = [0.0_f32; 2];
         // Plant the non-stepping foot in advance. Only the input produces
@@ -84,16 +86,28 @@ impl Game {
             0.0
         };
         let duet = gesture(t - self.duet, 0.16, 0.42);
-        let bow = passage(t, 132.80, 133.49, 134.06, 134.99);
+        let bow = passage(cue.bow, 132.80, 133.49, 134.06, 134.99);
         let bob = (0.5 - 0.5 * (beat * TAU).cos()) * (1.0 - hush) * (1.0 - finale);
-        let swing = (beat * PI * 0.5).sin() * if chorus(t) { 0.122 } else { 0.079 };
+        let energetic = if self.routine.catalog {
+            fade(t - self.accent, 1.3) > 0.0
+        } else {
+            chorus(t)
+        };
+        let swing = (beat * PI * 0.5).sin() * if energetic { 0.122 } else { 0.079 };
         let slip = run.hurt * run.hurt;
         let slap = gesture(clap, 0.10, 0.265);
         let wing = gesture(flap, 0.085, 0.345);
         // Show the dark back on "back", turning forward in time for
         // "bright belly". The swim lines tip a successful flap forward.
-        let turn = TAU * smooth((t - 19.69) / 0.72);
-        let swimming = (51.57..59.85).contains(&t) || (92.13..94.55).contains(&t);
+        let turn = if self.routine.catalog {
+            // A paired wing-and-clap cue earns a pirouette.
+            TAU * smooth((t - self.duet) / 0.61)
+        } else {
+            TAU * smooth((t - 19.69) / 0.72)
+        };
+        let swimming = (self.routine.catalog && energetic)
+            || (51.57..59.85).contains(&cue.lyrics)
+            || (92.13..94.55).contains(&cue.lyrics);
         let dip = if swimming { 0.57 * wing } else { 0.0 };
         let vocal = f
             .song
@@ -108,19 +122,19 @@ impl Game {
         let blink = (beat + 0.61 * dancer as f32).rem_euclid(8.0);
         let eyelid = passage(blink, 0.0, 0.16, 0.27, 0.49);
         let joy = jump.max(duet).max(swell * 0.54).max(0.68 * slap);
-        let looking_up = passage(t, 94.86, 96.30, 100.05, 100.79);
+        let looking_up = passage(cue.lyrics, 94.86, 96.30, 100.05, 100.79);
         let profile = 0.42 * (beat * PI * 0.125).sin() + 0.25 * step - 0.29 * duet;
         let partner = match dancer {
             1 => 1.0,
             2 => -1.0,
             _ => 0.0,
         };
-        let focus = passage(t, 93.50, 94.84, 95.43, 96.62);
-        let part = passage(t, 97.28, 98.71, 99.60, 100.81);
+        let focus = passage(cue.lyrics, 93.50, 94.84, 95.43, 96.62);
+        let part = passage(cue.lyrics, 97.28, 98.71, 99.60, 100.81);
         let turnout = if dancer == 0 { 2.82 } else { partner * 2.39 };
         let reach = 0.79 * part;
-        let embrace = smooth((t - 134.20) / 0.94);
-        let turn_in = smooth((t - 132.52) / 0.75) * partner * 0.55;
+        let embrace = smooth((cue.bow - 134.20) / 0.94);
+        let turn_in = smooth((cue.bow - 132.52) / 0.75) * partner * 0.55;
         Pose {
             beat,
             bob,
@@ -168,6 +182,7 @@ impl Game {
     }
 
     pub(super) fn perform(&self, f: &Frame, b: &mut Batch, run: &Run) {
+        let cue = self.routine.cues(f.t);
         let hero = self.pose(f, run, 0);
         cast_shadow(b, Vec3::ZERO, 1.0, hero.jump, hero.quiet);
         penguin(b, Vec3::ZERO, 1.0, &hero, 0xff3543, true);
@@ -177,8 +192,8 @@ impl Game {
             }
             let side = if i == 0 { -1.0 } else { 1.0 };
             let arrive = smooth((f.t - self.joined[i]) / 0.57);
-            let away = solo(f.t);
-            let end = smooth((f.t - GRAND) / 1.85);
+            let away = solo(cue.lyrics);
+            let end = smooth((cue.bow - GRAND) / 1.85);
             let point = vec3(
                 side * (1.373 + 1.2 * (1.0 - arrive) + 4.16 * away - 0.497 * end),
                 0.0,
@@ -208,7 +223,7 @@ impl Game {
             let mut p = self.pose(f, run, i + 1);
             p.jump += 0.42 * (PI * arrive).sin();
             p.yaw -= side * (0.14 + TAU * (1.0 - arrive));
-            p.lean += side * 0.27 * smooth((f.t - 134.08) / 0.75);
+            p.lean += side * 0.27 * smooth((cue.bow - 134.08) / 0.75);
             cast_shadow(b, point, 0.63, p.jump, p.quiet);
             penguin(b, point, 0.63, &p, [0x14e2cb, 0xffab26][i], false);
         }
@@ -218,7 +233,13 @@ impl Game {
             }
             let side = if i % 2 == 0 { -1.0 } else { 1.0 };
             let phase = hero.beat * PI - 0.47 * i as f32;
-            let wave = passage(f.t - (i - 2) as f32 * 0.062, 94.71, 95.43, 105.72, 106.37);
+            let wave = passage(
+                cue.lyrics - (i - 2) as f32 * 0.062,
+                94.71,
+                95.43,
+                105.72,
+                106.37,
+            );
             if wave > 0.97 {
                 continue;
             }

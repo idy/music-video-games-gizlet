@@ -4,6 +4,15 @@ use glam::Vec3;
 pub fn closing(id: Track) -> f32 {
     [117.55, 149.4, 132.82][id as usize]
 }
+pub fn ending(id: Track, s: &Song) -> f32 {
+    let cue = match id {
+        Track::Matter => closing(id) * s.duration / 121.6363,
+        Track::Spectrum => closing(id) * s.duration / 155.3981,
+        Track::Penguin if s.notes.first().is_some_and(|n| n.flags & 4 != 0) => s.duration - 2.,
+        Track::Penguin => closing(id),
+    };
+    cue.max(s.notes.last().map_or(0., |n| n.t + 0.33))
+}
 pub enum Mode {
     Duel(usize, crate::battle::Game),
     Matter(matter::Game),
@@ -76,8 +85,8 @@ impl Session {
         }
         let tris = b.triangles();
         b.flush(ui.w, ui.h);
-        if !matches!(self.mode, Mode::Duel(..)) && f.t > closing(self.id) {
-            let a = ((f.t - closing(self.id)) / 0.78).clamp(0., 1.);
+        if !matches!(self.mode, Mode::Duel(..)) && f.t > ending(self.id, song) {
+            let a = ((f.t - ending(self.id, song)) / 0.78).clamp(0., 1.);
             let h = a * a * (3. - 2. * a) * 38.;
             ui.panel(
                 ui.left(),

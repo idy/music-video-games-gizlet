@@ -1,5 +1,5 @@
-//! Planet indices are stable save keys. The three original tracks also appear
-//! in their own albums, where they use the same rules as every other duel.
+//! Stable song IDs are shared by all four game planets. The original
+//! three recordings keep their hand-authored charts on their home planets.
 use crate::game::Song;
 use serde::Deserialize;
 use std::sync::OnceLock;
@@ -26,13 +26,10 @@ impl System {
             "EN"
         }
     }
-    pub fn position(&self, track: usize) -> usize {
-        self.tracks.iter().position(|&id| id == track).unwrap_or(0)
-    }
-    pub fn shift(&self, track: usize, d: isize) -> usize {
-        self.tracks
-            [(self.position(track) as isize + d).rem_euclid(self.tracks.len() as isize) as usize]
-    }
+}
+pub fn step_song(list: &[usize], current: usize, step: isize) -> usize {
+    let pos = list.iter().position(|&id| id == current).unwrap_or(0);
+    list[(pos as isize + step).rem_euclid(list.len() as isize) as usize]
 }
 #[derive(Deserialize)]
 pub struct Entry {
@@ -55,6 +52,7 @@ pub fn catalog() -> &'static Catalog {
 pub fn chart(i: usize) -> Result<Song, String> {
     let b = std::fs::read(format!("assets/tracks/{i:03}.json")).map_err(|e| e.to_string())?;
     let mut s: Song = serde_json::from_slice(&b).map_err(|e| e.to_string())?;
+    s.title = &catalog().tracks[i].title;
     if let Some(id) = crate::game::TRACKS.get(i) {
         s.lyrics = id.load().lyrics;
     }
@@ -64,6 +62,30 @@ pub fn chart(i: usize) -> Result<Song, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn all_planets_rank_every_playable_song_by_their_own_charts() {
+        let size = catalog().tracks.len();
+        for mode in 0..4 {
+            let list = sorted(mode);
+            let mut seen = vec![false; size];
+            let mut last = 0;
+            for &i in list {
+                assert!(!seen[i]);
+                seen[i] = true;
+                let r = rating(mode, i);
+                assert!(r.count > 0);
+                assert_eq!(r.count, arrangement(mode, i).unwrap().notes.len());
+                assert!(r.stars >= last && r.stars <= last + 1);
+                last = r.stars;
+            }
+            assert_eq!(last, 5);
+            assert!(seen.into_iter().all(|x| x));
+            assert_eq!(step_song(list, list[0], -1), list[size - 1]);
+            for other in 0..mode {
+                assert_ne!(list, sorted(other));
+            }
+        }
+    }
     #[test]
     fn full_library_is_reachable_and_playable() {
         let cat = catalog();
@@ -90,8 +112,8 @@ mod tests {
                         assert!(n[1].t - n[0].t > 0.3);
                     }
                 }
-                let next = sys.shift(i, 1);
-                assert_eq!(sys.shift(next, -1), i);
+                let next = step_song(&sys.tracks, i, 1);
+                assert_eq!(step_song(&sys.tracks, next, -1), i);
                 i = next;
             }
             assert_eq!(i, sys.tracks[0]);
@@ -137,5 +159,129 @@ mod duel_checks {
             total += session.run.perfect;
         }
         assert_eq!(total, 32772);
+    }
+}
+
+// Planet numbers are stable across profile versions. The default song for
+// each adventure is its hand-authored cut. The duel opens on The Angle Gang.
+pub const DEFAULT_PICKS: [usize; 4] = [3, 0, 1, 2];
+pub fn mode_name(mode: usize, zh: bool) -> &'static str {
+    if mode == 0 {
+        if zh {
+            "节奏对战"
+        } else {
+            "Rhythm Battle"
+        }
+    } else {
+        crate::game::TRACKS[mode - 1].name(zh)
+    }
+}
+pub fn system_of(index: usize) -> usize {
+    catalog()
+        .systems
+        .iter()
+        .enumerate()
+        .skip(1)
+        .find(|(_, s)| s.tracks.contains(&index))
+        .map_or(1, |(i, _)| i)
+}
+pub fn arrangement(mode: usize, index: usize) -> Result<Song, String> {
+    if mode > 0 && index == mode - 1 {
+        return Ok(crate::game::TRACKS[mode - 1].load());
+    }
+    let mut song = chart(index)?;
+    adapt(mode, index, &mut song);
+    Ok(song)
+}
+fn adapt(mode: usize, index: usize, song: &mut Song) {
+    match mode {
+        1 => crate::matter::arrange(song, index),
+        2 => crate::spectrum::arrange(song, index),
+        3 => crate::penguin::arrange(song, index),
+        _ => {}
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Rating {
+    pub stars: usize,
+    pub count: usize,
+}
+struct Ratings {
+    info: Vec<Rating>,
+    order: Vec<usize>,
+}
+static DIFFICULTY: [OnceLock<Ratings>; 4] = [const { OnceLock::new() }; 4];
+fn load_ratings(mode: usize) -> &'static Ratings {
+    DIFFICULTY[mode].get_or_init(|| {
+        // Time pressure in four-second phrases, with a separate cost per
+        // change of direction, switch of state, chord or rapid repeat.
+        let scores: Vec<_> = (0..catalog().tracks.len())
+            .map(|i| {
+                let song = arrangement(mode, i).expect("bundled song");
+                let mut bins = vec![0f32; 1 + (song.duration / 4.) as usize];
+                let mut last_dir = 0;
+                let mut weight = 0.;
+                for (k, n) in song.notes.iter().enumerate() {
+                    let prev = song.notes[k.saturating_sub(1)];
+                    let gap = n.t - prev.t;
+                    let cost = match mode {
+                        1 => {
+                            1. + if prev.lane == n.lane { 0. } else { 0.72 }
+                                + if gap < 1.65 { 0.22 } else { 0. }
+                        }
+                        2 => {
+                            let d = (n.lane - prev.lane + 8).rem_euclid(16) - 8;
+                            let flip = d != 0 && last_dir != 0 && d.signum() != last_dir;
+                            if d != 0 {
+                                last_dir = d.signum();
+                            }
+                            0.4 + 0.31 * d.abs() as f32
+                                + if flip { 0.38 } else { 0. }
+                                + if n.flags & 1 != 0 { 0.6 } else { 0. }
+                        }
+                        _ => {
+                            1. + if gap == 0. {
+                                0.56
+                            } else if gap < 0.42 {
+                                0.25
+                            } else {
+                                0.
+                            } + if n.lane == prev.lane { 0.13 } else { 0. }
+                        }
+                    };
+                    weight += cost;
+                    bins[(n.t / 4.) as usize] += cost;
+                }
+                bins.sort_by(f32::total_cmp);
+                let pressure = weight / song.duration + 0.12 * bins[bins.len() * 9 / 10];
+                (pressure, song.notes.len())
+            })
+            .collect();
+        let mut order: Vec<usize> = (0..scores.len()).collect();
+        order.sort_by(|&a, &b| scores[a].0.total_cmp(&scores[b].0).then(a.cmp(&b)));
+        let cuts =
+            [0.2, 0.4, 0.6, 0.8].map(|p| scores[order[(scores.len() as f32 * p) as usize]].0);
+        let info = scores
+            .iter()
+            .map(|&(pressure, count)| Rating {
+                count,
+                stars: 1 + cuts.partition_point(|&cut| pressure >= cut),
+            })
+            .collect();
+        Ratings { info, order }
+    })
+}
+pub fn rating(mode: usize, index: usize) -> Rating {
+    load_ratings(mode).info[index]
+}
+pub fn sorted(mode: usize) -> &'static [usize] {
+    &load_ratings(mode).order
+}
+pub fn playlist(mode: usize, system: usize, by_rank: bool) -> &'static [usize] {
+    if by_rank {
+        sorted(mode)
+    } else {
+        &catalog().systems[system].tracks
     }
 }

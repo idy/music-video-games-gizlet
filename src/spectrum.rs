@@ -2,10 +2,15 @@
 //! the rider's roll, so increasing the lane always turns the craft to the right.
 use crate::prelude::*;
 
+mod arrangement;
 mod orbit;
 mod pilot;
 mod tunnel;
 
+pub use arrangement::arrange;
+
+const SCORE_DURATION: f32 = 155.3981;
+const LAST_PICKUP: f32 = 148.62;
 const STEP: f32 = TAU / 16.0;
 const PLANE: f32 = -6.20;
 const ORBIT: f32 = 2.55;
@@ -79,7 +84,8 @@ fn band(t: f32) -> usize {
     }
 }
 
-fn hue(t: f32, index: usize) -> u32 {
+fn hue(f: &Frame, time: f32, index: usize) -> u32 {
+    let t = Frame { t: time, ..*f }.cue(SCORE_DURATION);
     // Match the sung sequence of visible colors, then scatter the rainbow.
     match t {
         27.50..28.62 => SPECTRUM[0],
@@ -268,7 +274,7 @@ impl Game {
                 } else if gate {
                     MINT
                 } else {
-                    hue(note.t, self.next)
+                    hue(f, note.t, self.next)
                 },
                 perfect,
                 missed,
@@ -285,9 +291,10 @@ impl Game {
 
         // Chase the glider through its bank. The tail drifts outward first,
         // then the nose lines up with the new lane as the camera catches up.
-        let rise = smooth((f.t - 148.62) / 2.70);
-        let spread = smooth((f.t - 148.86) / 2.15);
-        let drift = (f.t - 149.) * 1.05;
+        let cue = f.cue(SCORE_DURATION);
+        let rise = smooth((cue - LAST_PICKUP) / 2.70);
+        let spread = smooth((cue - 148.86) / 2.15);
+        let drift = (cue - 149.) * 1.05;
         let lane = self.steering.lane - self.camera;
         let turn = self.lean * (1. - rise) + rise * 0.39 * drift.sin();
         let bank = 0.33 * lane * STEP - 0.74 * turn + run.hurt * (f.t * 49.).sin() * 0.25;
@@ -309,17 +316,18 @@ impl Game {
                 * Quat::from_rotation_x(pitch),
         };
         field.trails(b, self, f, craft);
-        orbit::companion(b, f.t, center);
+        orbit::companion(b, cue, center);
         craft.draw(b);
     }
 
     pub fn hud(&self, f: &Frame, ui: &Ui, _run: &Run) {
-        if f.t > 149.0 {
+        let cue = f.cue(SCORE_DURATION);
+        if cue > 149.0 {
             return;
         }
-        let band = band(f.t);
+        let band = band(cue);
         let color = BANDS[band];
-        let name = if f.t < 11.8 {
+        let name = if cue < 11.8 {
             if f.zh {
                 "电磁波谱"
             } else {
@@ -367,7 +375,7 @@ impl Game {
             );
         }
         for (i, &c) in BANDS.iter().enumerate() {
-            let active = i == band || f.t < 11.8;
+            let active = i == band || cue < 11.8;
             ui.rect(
                 26.0 + i as f32 * 14.0,
                 112.0,
@@ -485,34 +493,105 @@ mod tests {
         }
     }
 
+    fn fly(song: &Song, index: usize, hz: f32, reaction: f32, follow_gap: bool) {
+        let mut game = Game::new(song);
+        let mut run = Run::default();
+        let mut wait_until = 0.0;
+        for frame in 1..=(song.duration * hz) as usize {
+            let Some(note) = song.notes.get(game.next) else {
+                break;
+            };
+            let t = frame as f32 / hz;
+            let dir = delta(game.steering.lane, note.lane as f32);
+            // Follow the arrows with a delay after each pickup. A pilot
+            // following the gap stops steering at its nearer edge.
+            let stop = if follow_gap && note.flags & GATE != 0 {
+                GAP - 0.2
+            } else {
+                0.50
+            };
+            let pad = if t < wait_until || dir.abs() <= stop {
+                Pad::default()
+            } else {
+                Pad::press(&[if dir < 0.0 { Key::Left } else { Key::Right }])
+            };
+            let f = song.frame(t, 1.0 / hz, false, false);
+            let cursor = game.next;
+            run.tick(f.dt);
+            game.update(&f, &pad, &mut run);
+            if game.next != cursor {
+                assert_eq!(
+                    run.perfect as usize, game.next,
+                    "song {index}, {hz} Hz at {note:?}"
+                );
+                wait_until = t + reaction;
+            }
+        }
+        assert_eq!(
+            run.perfect as usize,
+            song.notes.len(),
+            "song {index}, {hz} Hz"
+        );
+        assert_eq!(run.misses, 0);
+    }
+
     #[test]
     fn every_star_and_gate_is_reachable_with_the_d_pad() {
         let song = crate::game::Track::Spectrum.load();
-        for hz in [30.0, 60.0, 120.0] {
-            let mut game = Game::new(&song);
-            let mut run = Run::default();
-            let mut wait_until = 0.0;
-            for frame in 1..=(song.duration * hz) as usize {
-                let Some(note) = song.notes.get(game.next) else {
-                    break;
-                };
-                let t = frame as f32 / hz;
-                let dir = delta(game.steering.lane, note.lane as f32);
-                // Follow the next arrow with a short delay after each pickup.
-                let pad = if t < wait_until || dir.abs() <= 0.50 {
-                    Pad::default()
+        for hz in [30., 60., 120.] {
+            fly(&song, 1, hz, 0.060, false);
+        }
+    }
+
+    #[test]
+    fn album_flights_follow_the_recording_and_leave_a_clear_sunrise() {
+        for index in 0..crate::library::catalog().tracks.len() {
+            let mut song = crate::library::chart(index).unwrap();
+            let beats = song.beats.clone();
+            let duration = song.duration;
+            arrange(&mut song, index);
+            assert_eq!(song.beats, beats);
+            assert_eq!(song.duration, duration);
+            assert_eq!(song.notes[0].lane, 0);
+            let finish = duration * LAST_PICKUP / SCORE_DURATION;
+            let last = song.notes.last().unwrap().t;
+            assert!(
+                (finish - 2.0..=finish + 0.001).contains(&last),
+                "song {index} ends at {last}, expected {finish}"
+            );
+            let mut gates = 0;
+            let mut directions = 0;
+            for pair in song.notes.windows(2) {
+                let [a, b] = [pair[0], pair[1]];
+                assert!((0..16).contains(&b.lane));
+                assert!(b.t - a.t >= 0.299, "song {index}: {a:?} then {b:?}");
+                let step = delta(a.lane as f32, b.lane as f32);
+                assert!(step.abs() <= 4.);
+                directions |= if step < 0. {
+                    1
+                } else if step > 0. {
+                    2
                 } else {
-                    Pad::press(&[if dir < 0.0 { Key::Left } else { Key::Right }])
+                    0
                 };
-                let f = song.frame(t, 1.0 / hz, false, false);
-                let index = game.next;
-                game.update(&f, &pad, &mut run);
-                if game.next != index {
-                    wait_until = t + 0.060;
+                let k = beats.partition_point(|t| *t < b.t);
+                let expected = if b.flags == HALF {
+                    (beats[k - 1] + beats[k]) * 0.5
+                } else {
+                    beats[k]
+                };
+                assert_eq!(b.t, expected);
+                if b.flags == GATE {
+                    gates += 1;
+                    assert!(
+                        k.is_multiple_of(4) && step.abs() >= 3. && b.t - a.t >= 0.55,
+                        "song {index}: {a:?} then {b:?}"
+                    );
                 }
             }
-            assert_eq!(run.perfect as usize, song.notes.len(), "{hz} Hz");
-            assert_eq!(run.misses, 0);
+            assert!(gates >= 3 && directions == 3, "song {index}");
+            fly(&song, index, 30., 0.15, true);
+            fly(&song, index, 60., 0.15, false);
         }
     }
 

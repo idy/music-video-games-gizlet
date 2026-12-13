@@ -14,7 +14,7 @@ var Module = {
   },
 };
 globalThis.pulseScreen = function (screen, paused = false) {
-  if (screen !== "Play" && screen !== "Film") audioGate.hidden = true;
+  if (screen !== "Play" && screen !== "Film" && screen !== "Songs" && screen !== "Home") audioGate.hidden = true;
   canvas.dataset.paused = String(paused);
   // Inside the gizlet.io player the player page keeps the focus and reads the keys.
   if (!canvas.dataset.screen && !globalThis.gizletInput?.hosted) canvas.focus();

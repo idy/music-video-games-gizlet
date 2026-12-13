@@ -13,18 +13,21 @@ pub(super) struct Field {
     night: f32,
     end: f32,
     phase: f32,
+    cue: f32,
 }
 
 impl Field {
     pub fn new(game: &Game, f: &Frame, run: &Run) -> Self {
-        let section = |begin, finish| smooth((f.t - begin) * 1.6) * smooth((finish - f.t) * 1.6);
+        let cue = f.cue(SCORE_DURATION);
+        let section = |begin, finish| smooth((cue - begin) * 1.6) * smooth((finish - cue) * 1.6);
         let chorus = section(41.81, 64.93) + section(98.41, 123.89) + section(140.84, 149.34);
-        let night = smooth((f.t - 122.68) / 1.21) * smooth((141.0 - f.t) / 1.25);
-        let end = smooth((f.t - 145.36) / 3.15);
-        let open = 0.43 * smooth((12.59 - f.t) / 3.0) + section(64.5, 68.6);
+        let night = smooth((cue - 122.68) / 1.21) * smooth((141.0 - cue) / 1.25);
+        let end = smooth((cue - 145.36) / 3.15);
+        let open = 0.43 * smooth((12.59 - cue) / 3.0) + section(64.5, 68.6);
         Self {
             roll: game.camera,
-            band: band(f.t),
+            cue,
+            band: band(cue),
             open,
             night,
             speed: (0.48 * chorus + 0.52 * game.boost) * (1.0 - 0.7 * run.hurt),
@@ -63,7 +66,7 @@ impl Field {
             mix(0x130934, 0x432581, self.open),
             mix(0x2363b5, 0xe559a0, self.open),
         );
-        orbit::draw(b, f, self.night, self.end);
+        orbit::draw(b, self.cue, self.night, self.end);
         self.space(b, f);
         self.hull(b, f, run);
 
@@ -76,7 +79,7 @@ impl Field {
             let d = ahead * (SPACING / 0.47);
             let lane = note.lane as f32 - self.roll;
             let gate = note.flags & GATE != 0;
-            let tint = if gate { MINT } else { hue(note.t, i) };
+            let tint = if gate { MINT } else { hue(f, note.t, i) };
             if gate {
                 self.gate(b, lane, d, f.pulse, None);
             }
@@ -188,7 +191,7 @@ impl Field {
             let hue_index = ((k / 4).rem_euclid(7)) as usize;
             let energy = 0.28 + 0.62 * focus + 0.09 * f.pulse;
             let rush = smooth(1.0 - d.abs() / 8.0) * (run.impact + 0.30 * f.pulse);
-            let vanish = smooth((f.t + d / 13.1 - 147.54) / 1.65);
+            let vanish = smooth((self.cue + d / 13.1 - 147.54) / 1.65);
             if vanish >= 1.0 {
                 continue;
             }

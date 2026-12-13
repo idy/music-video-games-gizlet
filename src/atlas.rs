@@ -2,9 +2,9 @@
 //! owns focus, including while the previous selection eases out of the way.
 use crate::{
     app::{App, Screen},
-    game::{Frame, TRACKS},
+    game::Frame,
     hud::clock,
-    library::catalog,
+    library::{self, catalog},
     stage::{mix, Batch},
     ui::*,
 };
@@ -202,58 +202,149 @@ fn chevron(ui: &Ui, x: f32, y: f32, dx: f32) {
     ui.line(x + dx, y - 9., x, y, 3., MILK);
     ui.line(x, y, x + dx, y + 9., 3., MILK);
 }
+fn tint(mode: usize) -> u32 {
+    [0x52e6f6, 0x72f8bc, 0xffac65, 0x9ebfff][mode]
+}
+fn motif(mode: usize) -> usize {
+    [3, 0, 1, 2][mode]
+}
+fn name(mode: usize, zh: bool) -> &'static str {
+    library::mode_name(mode, zh)
+}
+fn star(ui: &Ui, x: f32, y: f32, r: f32, c: u32) {
+    let p = |j: i32| {
+        let a = (j as f32 * 0.1 - 0.25) * TAU;
+        let len = r * if j % 2 == 0 { 1. } else { 0.48 };
+        vec2(x + len * a.cos(), y + len * a.sin())
+    };
+    for j in 0..10 {
+        ui.tri(vec2(x, y), p(j), p(j + 1), c);
+    }
+}
+fn stars(ui: &Ui, n: usize, x: f32, y: f32, r: f32, s: f32) {
+    for j in 0..5 {
+        star(
+            ui,
+            x + j as f32 * s,
+            y,
+            r,
+            if j < n { 0xffd556 } else { 0x47557a },
+        );
+    }
+}
+fn player(app: &App, ui: &Ui, y: f32) {
+    let entry = &catalog().tracks[app.save.album];
+    let preview = app.audio.auditioning();
+    let progress = preview.map_or(0., |(_, p)| p.clamp(0., 1.));
+    let playing = preview.is_some() && !app.audio.preview_paused();
+    let elapsed = app.preview_time();
+    let beat = elapsed * entry.bpm as f32 / 60.;
+    let home = app.screen != Screen::Songs;
+    let x = if home { 320. } else { 170. };
+    let n = if home { 39 } else { 29 };
+    let start = x - (n - 1) as f32 * 3.2;
+    if preview.is_some() {
+        for j in 0..n {
+            let k = j as f32;
+            let h = if playing {
+                3. + 11. * (k * 0.55 + beat * PI).cos().abs()
+            } else {
+                3.
+            };
+            ui.rect(
+                start + k * 6.4,
+                y - h / 2.,
+                3.8,
+                h,
+                1.8,
+                if k / (n - 1) as f32 <= progress {
+                    MINT
+                } else {
+                    0x465c8f
+                },
+            );
+        }
+        ui.text(start - 37., y - 8., 16., &clock(elapsed), MINT);
+        ui.text(
+            x + (x - start) + 37.,
+            y - 8.,
+            16.,
+            &clock(entry.seconds),
+            0xc2cdec,
+        );
+    } else if home {
+        for i in 0..4 {
+            let nx = x - 30. + i as f32 * 20.;
+            if app.save.planet == i {
+                ui.rect(nx - 7., y - 3., 14., 6., 3., MINT);
+            } else {
+                ui.disc(nx, y, 3., 0x53679b);
+            }
+        }
+    } else {
+        ui.text(
+            x,
+            y - 9.,
+            17.,
+            if app.save.zh {
+                "按 X 播放歌曲"
+            } else {
+                "Press X to listen"
+            },
+            0xa3badb,
+        );
+    }
+}
+fn play_label(app: &App) -> &'static str {
+    match (
+        app.audio.auditioning().is_some(),
+        app.audio.preview_paused(),
+        app.save.zh,
+    ) {
+        (true, true, true) => "继续",
+        (true, true, _) => "Resume",
+        (true, false, true) => "暂停",
+        (true, false, _) => "Pause",
+        (false, _, true) => "播放",
+        _ => "Listen",
+    }
+}
 pub fn map(app: &App, ui: &Ui, b: &mut Batch) {
-    let lib = catalog();
-    let group = &lib.systems[app.save.system];
+    let mode = app.save.planet;
     let idx = app.save.album;
-    let at = group.position(idx);
-    let entry = &lib.tracks[idx];
     let zh = app.save.zh;
     let t = app.time;
-    let s = app.save.system;
-    let color = mix(tone(idx), 0xf1fdff, 0.47);
+    let color = tint(mode);
     let warp = if app.screen == Screen::Warp {
-        ease(app.age / 0.68)
+        ease(app.age / 0.66)
     } else {
         0.
     };
-    let audition = app.audio.auditioning();
     let elapsed = app.preview_time();
-    let beat = elapsed * entry.bpm as f32 / 60.;
-    let paused = app.audio.preview_paused();
-    let pulse = if audition.is_some() && !paused {
-        let current = app.map_beats.partition_point(|v| *v <= elapsed);
-        let last = app
-            .map_beats
-            .get(current.saturating_sub(1))
-            .copied()
-            .unwrap_or(0.);
+    let current = app.map_beats.partition_point(|v| *v <= elapsed);
+    let last = app
+        .map_beats
+        .get(current.saturating_sub(1))
+        .copied()
+        .unwrap_or(0.);
+    let pulse = if app.audio.auditioning().is_some() && !app.audio.preview_paused() {
         (-10. * (elapsed - last).max(0.)).exp()
     } else {
         0.
     };
     space(b, t, warp, color);
     orbital_paths(b, t);
-    let dim = group.tracks.len();
-    let shift = app.drag;
-    let n = 2;
-    for j in -n..=n {
-        let i = group.shift(idx, j as isize);
-        let u = j as f32 + shift;
+    for j in -2i32..=2 {
+        let id = (mode as i32 + j).rem_euclid(4) as usize;
+        let u = j as f32 + app.drag;
         if u.abs() > 1.94 {
             continue;
         }
-        let prominence = 1. - ease(u.abs());
-        let side = u.abs().min(2.);
-        let pos = vec3(
-            u * 3.07,
-            0.44 - 0.255 * side * side - app.lift * 1.54,
-            -0.75 * side + warp * 7.6 * prominence,
-        );
-        let radius = (0.53 + 0.56 * prominence + 0.033 * pulse * prominence)
-            * (1. - app.lift.abs() * 0.27)
-            * (1. - ease(side - 1.));
-        world(b, i, pos, radius, t, prominence > 0.4);
+        let p = 1. - ease(u.abs());
+        let a = u.abs().min(2.);
+        let pos = vec3(u * 3.07, 0.44 - 0.255 * a * a, -0.75 * a + warp * 7.6 * p);
+        let r = (0.53 + 0.56 * p + 0.03 * p * pulse) * (1. - ease(a - 1.));
+        world(b, motif(id), pos, r, t, p > 0.4);
     }
     b.flush(ui.w, ui.h);
     if warp > 0.01 {
@@ -268,11 +359,7 @@ pub fn map(app: &App, ui: &Ui, b: &mut Batch) {
         318.,
         21.,
         16.,
-        &format!(
-            "{}  {}",
-            lib.tracks.len(),
-            if zh { "首歌曲" } else { "SONGS" }
-        ),
+        if zh { "147 首歌曲" } else { "147 SONGS" },
         MINT,
     );
     ui.key(
@@ -283,139 +370,251 @@ pub fn map(app: &App, ui: &Ui, b: &mut Batch) {
         0x91c8fc,
     );
     ui.key(509., 20., "SELECT", if zh { "EN" } else { "中文" }, MILK);
-    ui.panel(142., 60., 356., 35., 16., 0x111a42, 202);
-    ui.text(
-        180.,
-        69.,
-        16.,
-        &format!("{:02}/{:02}", s + 1, lib.systems.len()),
-        0x91c4f4,
-    );
-    ui.fit_text(326., 65., 23., 220., group.name(zh), MILK);
-    ui.text(467., 69., 16., group.language(), MINT);
-    for sign in [-1, 1] {
-        let id = group.shift(idx, sign);
-        let x = 320. + sign as f32 * 208.;
-        let txt = if s == 0 {
-            TRACKS[id].name(zh)
-        } else {
-            &lib.tracks[id].title
-        };
-        ui.fit_text(x, 278., 17., 164., txt, 0xb5c7ec);
-        chevron(ui, 320. + sign as f32 * 290., 223., -8. * sign as f32);
+    ui.panel(31., 59., 578., 35., 17., 0x090f32, 221);
+    for j in 0..4 {
+        let x = 107. + 142. * j as f32;
+        if j == mode {
+            ui.rect(x - 70., 61., 140., 31., 15., color);
+        }
+        ui.fit_text(
+            x,
+            66.,
+            19.,
+            130.,
+            name(j, zh),
+            if j == mode { INK } else { 0xb6c8ef },
+        );
     }
-    let selected = if s == 0 {
-        TRACKS[idx].name(zh)
-    } else {
-        &entry.title
-    };
+    for side in [-1i32, 1] {
+        let x = 320. + side as f32 * 208.;
+        let i = (mode as i32 + side).rem_euclid(4) as usize;
+        ui.fit_text(x, 276., 18., 164., name(i, zh), 0xbcd3f9);
+        chevron(ui, 320. + side as f32 * 290., 223., -8. * side as f32);
+    }
     ui.panel(
         ui.left(),
-        313.,
+        309.,
         ui.right() - ui.left(),
-        ui.bottom() - 313.,
+        ui.bottom() - 309.,
         0.,
         0x070c26,
-        209,
+        218,
     );
-    ui.fit_text(320., 318., 32., 565., selected, MILK);
-    let detail = if s == 0 {
-        entry.title.clone()
-    } else if zh {
-        format!("节奏对战    {} 个音符", entry.count)
+    ui.text(320., 314., 33., name(mode, zh), MILK);
+    let verb = if zh {
+        [
+            "四键对战，击拍赢过电脑对手",
+            "变换形态，穿过空中实验室",
+            "沿轨道滑行，穿过光谱闸门",
+            "展翅、踏步、拍手，组建企鹅舞队",
+        ][mode]
     } else {
-        format!("Rhythm Battle    {} notes", entry.count)
+        [
+            "Hit four lanes to outscore your rival",
+            "Switch forms and dash through a sky lab",
+            "Steer through light and slip past gates",
+            "Step, flap and clap with your crew",
+        ][mode]
     };
-    let meta = format!(
-        "{}     {}     {} BPM",
-        detail,
-        if audition.is_some() {
-            format!("{} / {}", clock(elapsed), clock(entry.seconds))
-        } else {
-            clock(entry.seconds)
-        },
-        entry.bpm
-    );
-    ui.fit_text(320., 353., 17., 567., &meta, color);
-    let best = if s == 0 {
-        app.save.best[idx]
+    if app.audio.auditioning().is_some() {
+        ui.fit_text(320., 349., 20., 565., &catalog().tracks[idx].title, color);
     } else {
-        app.save.duel_best[idx]
-    };
-    let page = format!("{:02} / {:02}", at + 1, dim);
-    ui.print(22., 380., 17., &page, 0xadbedc);
-    ui.text(
-        559.,
-        380.,
-        17.,
-        &format!("{}  {:06}", if zh { "最佳" } else { "BEST" }, best),
-        0xffda87,
-    );
-    if let Some((_, progress)) = audition {
-        for j in 0..45 {
-            let k = j as f32;
-            let h = if paused {
-                4.
-            } else {
-                4. + 12. * (k * 0.46 + beat * PI).cos().abs() + 4. * pulse
-            };
-            ui.rect(
-                165. + k * 6.8,
-                389. - h / 2.,
-                4.,
-                h,
-                2.,
-                if k / 45. <= progress { MINT } else { 0x445a95 },
-            );
-        }
-    } else {
-        let spacing = 13.0f32.min(314. / dim as f32);
-        for k in 0..dim {
-            let x = 320. + (k as f32 - (dim - 1) as f32 * 0.5) * spacing;
-            ui.disc(
-                x,
-                388.,
-                if at == k { 4.5 } else { 2.25 },
-                if at == k { color } else { 0x465784 },
-            );
-        }
+        ui.fit_text(320., 349., 19., 565., verb, color);
     }
-    ui.line(20., 408., 620., 408., 1., 0x263362);
+    player(app, ui, 386.);
+    ui.line(20., 406., 620., 406., 1., 0x263362);
+    ui.key(25., 418., "B", if zh { "退出" } else { "Quit" }, 0xb9cae9);
+    ui.key(152., 418., "X", play_label(app), MINT);
     ui.key(
-        24.,
+        287.,
         418.,
-        "L1 / R1",
-        if zh { "切换星系" } else { "System" },
-        0xa8caff,
+        "A",
+        if zh { "进入选歌" } else { "Pick a song" },
+        GOLD,
     );
     ui.key(
-        200.,
+        460.,
         418.,
-        "X",
-        match (audition.is_some(), zh) {
-            (true, true) if paused => "继续",
-            (true, false) if paused => "Resume",
-            (true, true) => "暂停",
-            (true, false) => "Pause",
-            (false, true) => "试听",
-            _ => "Listen",
+        "START",
+        if zh { "灯火之旅" } else { "Lanterns" },
+        0xffa6b9,
+    );
+    ui.text(
+        320.,
+        451.,
+        16.,
+        if zh {
+            "左右切换玩法星球    每颗星球都能玩 147 首歌"
+        } else {
+            "Left / Right   Choose a planet      All 147 songs on every world"
+        },
+        0xb6c7e8,
+    );
+}
+pub fn songs(app: &App, ui: &Ui, b: &mut Batch) {
+    let mode = app.save.planet;
+    let s = app.save.system;
+    let idx = app.save.album;
+    let lib = catalog();
+    let group = &lib.systems[s];
+    let list = library::playlist(mode, s, app.sorted);
+    let pos = list.iter().position(|&n| n == idx).unwrap_or(0);
+    let c = tint(mode);
+    let zh = app.save.zh;
+    space(b, app.time, 0., c);
+    world(b, motif(mode), vec3(-3.75, 2.89, 0.), 0.30, app.time, true);
+    world(b, motif(mode), vec3(6.02, -3.95, -3.), 2.7, app.time, false);
+    b.flush(ui.w, ui.h);
+    ui.print(86., 18., 25., name(mode, zh), c);
+    ui.print(
+        86.,
+        45.,
+        15.,
+        if zh { "选择歌曲" } else { "SONG SELECT" },
+        0xc6d3ef,
+    );
+    ui.key(
+        351.,
+        23.,
+        "Y",
+        if app.sorted {
+            if zh {
+                "按专辑"
+            } else {
+                "By album"
+            }
+        } else if zh {
+            "按难度"
+        } else {
+            "By difficulty"
         },
         MINT,
     );
-    ui.key(340., 418., "A", if zh { "进入星球" } else { "Enter" }, GOLD);
-    ui.key(
-        459.,
-        418.,
-        "START",
-        if zh { "灯火之旅" } else { "Story" },
-        0xffa6b9,
+    ui.text(
+        555.,
+        24.,
+        18.,
+        &format!("{:02} / {:02}", pos + 1, list.len()),
+        MILK,
     );
-    let tip = if zh {
-        "左右选星球    上下换星系    B 退出"
+    ui.panel(22., 74., 596., 39., 15., 0x151d4b, 225);
+    ui.text(68., 85., 16., "L1", 0xc3ccee);
+    ui.text(573., 85., 16., "R1", 0xc3ccee);
+    chevron(ui, 38., 93., 7.);
+    chevron(ui, 602., 93., -7.);
+    let head = if app.sorted {
+        if zh {
+            "全部歌曲    从易到难".into()
+        } else {
+            "All songs    Easy to hard".into()
+        }
     } else {
-        "Left / Right   Planet      Up / Down   System      B   Quit"
+        format!(
+            "{:02} / 15     {}    ·    {}",
+            s,
+            group.name(zh),
+            group.language()
+        )
     };
-    ui.fit_text(320., 451., 16., 565., tip, 0x9eaed3);
+    ui.fit_text(320., 82., 22., 432., &head, MILK);
+    ui.print(38., 121., 15., if zh { "曲名" } else { "SONG" }, 0xb7c8e4);
+    ui.text(423., 121., 15., "BPM", 0xb7c8e4);
+    ui.text(483., 121., 15., if zh { "时长" } else { "TIME" }, 0xb7c8e4);
+    ui.text(562., 121., 15., if zh { "难度" } else { "LEVEL" }, 0xb7c8e4);
+    for distance in -2i32..=2 {
+        let j = (pos as i32 + distance).rem_euclid(list.len() as i32) as usize;
+        let id = list[j];
+        let row = &lib.tracks[id];
+        let mark = library::rating(mode, id);
+        let y = 143. + distance as f32 * 45. + 90. + app.drag * 7.;
+        let active = distance == 0;
+        let ink = if active { MILK } else { 0xc4cfe9 };
+        if active {
+            ui.rect(19., y - 2., 602., 45., 11., c);
+            ui.rect(21., y, 598., 41., 10., 0x203167);
+            ui.rect(20., y + 8., 5., 24., 2., c);
+        } else {
+            ui.panel(23., y, 594., 40., 10., 0x0a1133, 221);
+        }
+        ui.text(
+            46.,
+            y + 11.,
+            16.,
+            &format!("{:02}", j + 1),
+            if active { c } else { 0x829acb },
+        );
+        let featured = id == library::DEFAULT_PICKS[mode] && mode != 0;
+        let max = if featured { 261. } else { 322. };
+        let size = if active { 22. } else { 20. };
+        let fs = size * (max / ui.width(size, &row.title).max(1.)).min(1.);
+        ui.print(70., y + (40. - fs) * 0.50, fs, &row.title, ink);
+        if featured {
+            ui.rect(335., y + 10., 54., 20., 7., 0x584328);
+            ui.text(
+                362.,
+                y + 12.,
+                15.,
+                if zh { "原曲" } else { "ORIGINAL" },
+                GOLD,
+            );
+        }
+        ui.text(423., y + 10., 18., &row.bpm.to_string(), ink);
+        ui.text(483., y + 10., 18., &clock(row.seconds), ink);
+        stars(ui, mark.stars, 533., y + 20., 6.8, 15.);
+    }
+    let mark = library::rating(mode, idx);
+    let label = if zh {
+        ["入门", "简单", "适中", "困难", "极限"]
+    } else {
+        ["Starter", "Easy", "Normal", "Hard", "Expert"]
+    };
+    let units = if zh {
+        ["音符", "机关", "目标", "舞步"]
+    } else {
+        ["notes", "gates", "targets", "moves"]
+    };
+    let info = format!(
+        "{}   ·   {} {}    ·    {}  {:06}",
+        label[mark.stars - 1],
+        mark.count,
+        units[mode],
+        if zh { "最佳" } else { "BEST" },
+        app.save.record(mode, idx)
+    );
+    ui.panel(22., 371., 596., 36., 10., 0x090f33, 235);
+    player(app, ui, 389.);
+    ui.fit_text(462., 380., 16., 293., &info, 0xffdf91);
+    ui.panel(
+        ui.left(),
+        412.,
+        ui.right() - ui.left(),
+        ui.bottom() - 412.,
+        0.,
+        0x070c27,
+        219,
+    );
+    ui.key(26., 419., "B", if zh { "星图" } else { "Map" }, 0xc3d7fc);
+    ui.key(149., 419., "X", play_label(app), MINT);
+    ui.key(286., 419., "A", if zh { "玩法介绍" } else { "Guide" }, GOLD);
+    ui.key(
+        448.,
+        419.,
+        "START",
+        if zh { "直接开始" } else { "Play now" },
+        GOLD,
+    );
+    ui.fit_text(
+        320.,
+        453.,
+        16.,
+        600.,
+        if zh {
+            "上下选歌    左右换专辑    星级按当前玩法评定"
+        } else {
+            "Up / Down   Song     Left / Right   Album     Ratings are mode-specific"
+        },
+        0xcbddff,
+    );
 }
 pub fn guide(app: &App, ui: &Ui, b: &mut Batch) {
     let i = app.save.album;
@@ -482,7 +681,7 @@ pub fn guide(app: &App, ui: &Ui, b: &mut Batch) {
         ),
         GOLD,
     );
-    ui.key(34., 430., "B", if zh { "星图" } else { "Map" }, MILK);
+    ui.key(34., 430., "B", if zh { "选歌" } else { "Songs" }, MILK);
     ui.key(260., 430., "Y", if zh { "演示" } else { "Demo" }, MINT);
     ui.key(489., 430., "A", if zh { "开战" } else { "Battle" }, GOLD);
 }
@@ -549,7 +748,7 @@ pub fn outcome(app: &App, ui: &Ui, b: &mut Batch) {
             if j == 0 { c } else { MILK },
         );
     }
-    ui.key(42., 430., "B", if zh { "星图" } else { "Map" }, MILK);
+    ui.key(42., 430., "B", if zh { "选歌" } else { "Songs" }, MILK);
     ui.key(
         441.,
         430.,

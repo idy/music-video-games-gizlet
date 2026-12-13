@@ -44,6 +44,9 @@ unsafe extern "C" {
         preview_time: f32,
         choice: usize,
         offset: i32,
+        mode: usize,
+        sorted: i32,
+        stars: usize,
     );
 }
 fn viewport() -> (i32, i32) {
@@ -105,45 +108,62 @@ fn captures(app: &mut App, b: &mut Batch, ui: &Ui, requests: &str) {
             .and_then(|n| n.parse::<usize>().ok())
             .unwrap_or(0);
         let id = TRACKS.iter().position(|tr| tr.id() == mode);
-        app.save.album = id.unwrap_or(step.min(2));
-        app.save.zh = request.ends_with("-zh");
-        app.time = 0.41;
-        app.age = 2.;
-        app.session = Session::new(app.id(), &app.songs[app.save.album], true);
-        app.save.system = 0;
-        app.extra = None;
-        if matches!(
+        let custom = matches!(
             mode,
-            "system" | "battle" | "battleintro" | "victory" | "approach"
-        ) {
-            let index = std::env::var("PULSE_TRACK")
+            "system"
+                | "battle"
+                | "battleintro"
+                | "victory"
+                | "approach"
+                | "songs"
+                | "easy"
+                | "custom"
+                | "how"
+        );
+        let planet = if custom {
+            std::env::var("PULSE_PLANET")
                 .ok()
                 .and_then(|s| s.parse::<usize>().ok())
-                .unwrap_or(3);
-            let lib = library::catalog();
-            app.save.system = lib
-                .systems
-                .iter()
-                .enumerate()
-                .skip(1)
-                .find(|(_, g)| g.tracks.contains(&index))
-                .unwrap()
-                .0;
-            app.save.album = index;
-            let track = library::chart(index).unwrap();
-            app.session = Session::duel(&track, index, true);
-            app.extra = Some(track);
-            if mode == "approach" {
-                app.age = step as f32 / 60.;
-            }
-        }
+                .unwrap_or(0)
+        } else if mode == "home" {
+            step.min(3)
+        } else {
+            id.unwrap_or(step.min(2)) + 1
+        };
+        let index = if custom {
+            std::env::var("PULSE_TRACK")
+                .ok()
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(library::DEFAULT_PICKS[planet])
+        } else {
+            library::DEFAULT_PICKS[planet]
+        };
+        app.save.planet = planet;
+        app.save.album = index;
+        app.save.system = library::system_of(index);
+        app.save.zh = request.ends_with("-zh");
+        app.sorted = mode == "easy";
+        app.time = 0.41;
+        app.age = if mode == "approach" {
+            step as f32 / 60.
+        } else {
+            2.
+        };
+        let song = library::arrangement(planet, index).unwrap();
+        app.session = if planet == 0 {
+            Session::duel(&song, index, true)
+        } else {
+            Session::new(app.id(), &song, true)
+        };
+        app.extra = Some(song);
         let scene = film::REEL.into_iter().find(|s| s.name() == mode);
         app.screen = match mode {
             _ if scene.is_some() => Screen::Film,
             "home" | "system" => Screen::Home,
             "approach" => Screen::Warp,
-            "battle" => Screen::Play,
-            "battleintro" => Screen::Guide,
+            "battle" | "custom" => Screen::Play,
+            "songs" | "easy" => Screen::Songs,
+            "battleintro" | "how" => Screen::Guide,
             "victory" => Screen::Results,
             "guide" => Screen::Guide,
             "settings" => Screen::Settings,
@@ -157,9 +177,11 @@ fn captures(app: &mut App, b: &mut Batch, ui: &Ui, requests: &str) {
             .extra
             .as_ref()
             .unwrap_or_else(|| &app.songs[app.save.album]);
-        if id.is_some() || mode == "battle" || matches!(app.screen, Screen::Pause | Screen::Results)
+        if id.is_some()
+            || matches!(mode, "battle" | "custom")
+            || matches!(app.screen, Screen::Pause | Screen::Results)
         {
-            let to = if id.is_some() || mode == "battle" {
+            let to = if id.is_some() || matches!(mode, "battle" | "custom") {
                 step as f32 / 60.
             } else if app.screen == Screen::Pause {
                 12.
@@ -309,6 +331,13 @@ fn main() {
                         app.preview_time(),
                         app.choice,
                         app.save.offset,
+                        app.save.planet,
+                        app.sorted as i32,
+                        if matches!(app.screen, Screen::Songs | Screen::Guide) {
+                            library::rating(app.save.planet, app.save.album).stars
+                        } else {
+                            0
+                        },
                     );
                 }
                 unsafe {

@@ -249,13 +249,13 @@ fn horizon(b: &mut Batch, t: f32, rise: f32, dawn: f32) {
     b.glow(centre, 8.4, 0xffef76, 0.33 * dawn);
 }
 
-pub fn draw(b: &mut Batch, f: &Frame, night: f32, ending: f32) {
+pub fn draw(b: &mut Batch, cue: f32, night: f32, ending: f32) {
     let amount = night.max(ending);
     if amount < 0.001 {
         return;
     }
-    let rise = smooth((f.t - 146.45) / 2.95);
-    let dawn = smooth((f.t - 148.36) / 3.57);
+    let rise = smooth((cue - 146.45) / 2.95);
+    let dawn = smooth((cue - 148.36) / 3.57);
     let bands = [
         (470., 0x030317, 0x080625),
         (196., 0x070820, 0x171040),
@@ -286,17 +286,17 @@ pub fn draw(b: &mut Batch, f: &Frame, night: f32, ending: f32) {
             [c, c, e, e],
         );
     }
-    stars(b, f.t, amount, dawn);
-    moon(b, f.t, amount, ending);
+    stars(b, cue, amount, dawn);
+    moon(b, cue, amount, ending);
     if rise > 0.01 {
-        horizon(b, f.t, rise, dawn);
+        horizon(b, cue, rise, dawn);
     }
 }
 
 /// The last pickup catches up and holds station just beyond the starboard
 /// wing. A pair of thin, oscillating wakes catches the sunlight behind it.
 pub fn companion(b: &mut Batch, time: f32, ship: Vec3) {
-    let elapsed = time - 148.62;
+    let elapsed = time - LAST_PICKUP;
     if elapsed <= 0.0 {
         return;
     }

@@ -1,6 +1,6 @@
 # STEM Music Battle
 
-An offline 3D rhythm game for Gizlet OS with 147 song battles and the three Lanterns classics. Setup, controls, and key files are in [README.md](README.md).
+An offline 3D rhythm game for Gizlet OS. Version 0.1.3 has four game planets, 147 full songs and 588 playable combinations. Setup, controls and key files are in [README.md](README.md).
 
 ## Commands
 
@@ -11,6 +11,8 @@ Run these from the repository root. `./scripts/dev.sh test` must pass before eac
 | `./scripts/dev.sh run` | Runs the desktop game |
 | `./scripts/dev.sh build` | Builds the desktop game |
 | `./scripts/dev.sh test` | Checks timing, charts and progression |
+| `./scripts/dev.sh web` | Builds the browser game under `dist/web/` |
+| `./scripts/dev.sh test-web` | Checks the standalone and sandboxed browser builds |
 | `./scripts/dev.sh package` | Writes the `.gzl` packages declared in `gizlet.toml` to `dist/` |
 
 ## Gizlet rules
@@ -26,14 +28,21 @@ Run these from the repository root. `./scripts/dev.sh test` must pass before eac
 
 Started with [gizlet/skill](https://github.com/gizlet/skill) at 80a952f653df8349f39c9d5e82708fe6daf32ca2. Use its migration guide to adopt newer conventions.
 
+## Planets, songs and saves
+
+The stable mode order is Rhythm Battle, Matter Run, Spectrum Slide and Penguin Party. Keep the mode index independent of the song index. Each planet offers the same 147 recordings across 15 albums. `src/library.rs` reserves system 0 for the Lanterns trio. Album browsing starts at system 1.
+
+- Home uses Left / Right or L1 / R1 to change planets, A to open Songs, Y for settings, Select for language and Start for Lanterns.
+- Songs uses Up / Down with hold repeat to select a track, Left / Right or L1 / R1 to switch albums, and Y to toggle between album order and all songs ranked by challenge. Start launches the song, A opens its guide and B returns Home. The guide uses A to play, Y for a demo and B to return to Songs.
+- On Home and Songs, X plays, pauses or resumes the full recording. Switching selections starts playback after a short delay. A paused song keeps its position and silences the menu theme.
+- Keep the last song per planet and a separate best score per game and song pair. Preserve the old battle and original adventure scores during save migration. Keep the Lanterns total separate. Demos must leave records untouched.
+
 ## Art and timing
 
-All 147 full songs, the Lanterns score and all charts ship inside the cartridge. Do not fetch media at build or play time. `scripts/library.py` generates the catalog and battle charts from local audio. The 15 album systems use four-key battles against a local computer opponent. The Lanterns system reuses three songs for the classic games with synchronized lyrics.
+All recordings, the Lanterns score and all source charts ship inside the cartridge. Do not fetch media at build or play time. `scripts/library.py` generates the catalog and four-lane charts from local audio. `src/library.rs` selects an arrangement for each pairing. The original songs for Matter Run, Spectrum Slide and Penguin Party keep their hand-authored charts and word cues. Keep the Freeze and rapid-tap sections exclusive to the original Penguin Step Party pairing. Other pairings use each song’s measured beats and accents.
 
-The map opens with menu music. Changing planets or systems starts the selected song after the map settles. X starts, pauses or resumes the full track. Leaving the map ends playback.
+Derive the one-to-five-star ratings from each mode’s own arrangements. The score reflects action density, short bursts and mode-specific demands such as direction changes, form changes and chords. Keep the challenge list ordered from easiest to hardest within the current mode. Drive choreography, judgments and lyric highlighting from music time. Benchmark dense sections before changing quality.
 
-Drive choreography, judgments and lyric highlighting from music time. Keep battle, classic solo and story records separate. Demos preserve manual scores. Benchmark dense sections before changing quality.
-
-Run `python3 scripts/glyphs.py` after changing Chinese strings. Run `cargo fmt --check` and `cargo clippy --locked --all-targets` before release. Regenerate artwork via `./store/capture.sh`. See the README for the playback soak and for the distinction between desktop evidence and R36S measurements.
+Run `python3 scripts/glyphs.py` after changing Chinese strings. Run `cargo fmt --check` and `cargo clippy --locked --all-targets` before release. Regenerate artwork via `./store/capture.sh`, including `store/songs.png` for the song picker. See the README for the full catalog decode, playback soak and the distinction between desktop evidence and R36S measurements.
 
 Test the four story scenes and three games in order, including the final lantern action, loss of focus and skipping. Changes to `scripts/score.py` require regenerating `assets/score` locally.

@@ -2,10 +2,12 @@
 //! landscape, camera and newly visible obstacles, never the hit times.
 use crate::prelude::*;
 
+mod arrangement;
 mod course;
 mod gate;
 mod runner;
 
+pub use arrangement::arrange;
 pub use runner::{mascot, pair};
 
 const ICE: usize = 0;
@@ -19,6 +21,8 @@ const EARLY: f32 = 0.4;
 const LATE: f32 = 0.28;
 const PERFECT: f32 = 0.14;
 const SIGHT: f32 = 57.0;
+// Only narrative cues follow the reference song. All gameplay uses real seconds.
+const COURSE_SECONDS: f32 = 121.6363;
 
 fn sat(x: f32) -> f32 {
     x.clamp(0., 1.)

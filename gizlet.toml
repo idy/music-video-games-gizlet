@@ -4,14 +4,14 @@ name = "STEM Music Battle"
 kind = "app"
 category = "game"
 platform = "native"
-description = "Fly between planets, hear the song as you arrive and battle a computer rival in a four-lane rhythm arena. All 147 full songs and the three Lanterns games are included offline."
+description = "Pick a game planet, then choose any of 147 offline songs. Duel a rival, run, glide or dance. Each game has its own charts, difficulty ratings and records."
 subcategories = ["arcade", "casual", "action"]
 color = "#303885"
 license = "MIT"
 runtime = 1
 icon = "store/icon.png"
 cover = "store/cover.png"
-screenshots = ["store/home.png", "store/battle.png", "store/matter.png", "store/spectrum.png", "store/penguin.png", "store/lanterns.png", "store/orbit.png", "store/embrace.png"]
+screenshots = ["store/home.png", "store/songs.png", "store/battle.png", "store/matter.png", "store/spectrum.png", "store/penguin.png", "store/lanterns.png", "store/orbit.png"]
 
 [about]
 en = "store/about.en.md"
@@ -21,7 +21,7 @@ zh-CN = "store/about.zh-CN.md"
 zh-CN = "科学音乐对战"
 
 [descriptions]
-zh-CN = "探索音乐宇宙，切换星球自动播放歌曲。147 首中英文歌曲全部内置，每首都能和电脑对手来一场四键节奏对战。另有跑酷、飞行、企鹅舞会和《灯火之旅》剧情联奏。"
+zh-CN = "先选玩法星球，再选音乐。节奏对战、物态跑酷、光谱滑行和企鹅舞会都能玩全部 147 首离线歌曲。换星球、换歌自动试听，按当前玩法的难度选曲，挑战 588 个独立纪录。另有《灯火之旅》剧情联奏。"
 
 [[packages]]
 target = "aarch64-unknown-linux-gnu"
@@ -35,8 +35,8 @@ entry = "index.html"
 
 [[controls]]
 button = "dpad"
-action = "Choose system or planet, hit lane 2, steer or transform"
-actions = { zh-CN = "上下换星系，左右选星球，左键击打第二轨、变身、转向或拍翅" }
+action = "Choose planet, song or album, hit lane 2, steer or transform"
+actions = { zh-CN = "选择星球，上下选歌，左右换专辑。左键击打第二轨，方向键变身、转向或拍翅" }
 
 [[controls]]
 button = "a"
@@ -50,8 +50,8 @@ actions = { zh-CN = "返回" }
 
 [[controls]]
 button = "start"
-action = "Start Lanterns, skip a scene or pause and resume"
-actions = { zh-CN = "开启灯火之旅、跳过剧情、暂停或继续" }
+action = "Start Lanterns, play a song, skip a scene or pause"
+actions = { zh-CN = "星图开启灯火之旅，选歌后直接开玩，跳过剧情、暂停或继续" }
 
 [[controls]]
 button = "select"
@@ -60,13 +60,13 @@ actions = { zh-CN = "切换语言" }
 
 [[controls]]
 button = "l"
-action = "Previous system, hit lane 1 or step left"
-actions = { zh-CN = "上个星系、击打第一轨或左脚" }
+action = "Previous planet or album, hit lane 1 or step left"
+actions = { zh-CN = "上个星球或专辑、击打第一轨或左脚" }
 
 [[controls]]
 button = "r"
-action = "Next system, hit lane 4 or step right"
-actions = { zh-CN = "下个星系、击打第四轨或右脚" }
+action = "Next planet or album, hit lane 4 or step right"
+actions = { zh-CN = "下个星球或专辑、击打第四轨或右脚" }
 
 [[controls]]
 button = "x"
@@ -75,5 +75,5 @@ actions = { zh-CN = "播放、暂停或继续当前歌曲" }
 
 [[controls]]
 button = "y"
-action = "Map settings or play a demo from the guide"
-actions = { zh-CN = "星图中进入设置，玩法介绍中观看演示" }
+action = "Settings, sort by difficulty or album, or watch a demo"
+actions = { zh-CN = "星图中进入设置，选歌时按难度或专辑排序，玩法介绍中观看演示" }

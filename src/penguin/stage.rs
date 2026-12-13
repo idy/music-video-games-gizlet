@@ -1,6 +1,7 @@
 use super::*;
 
 struct Light {
+    cues: Cues,
     t: f32,
     beat: f32,
     pulse: f32,
@@ -13,19 +14,23 @@ struct Light {
 }
 
 impl Light {
-    fn new(f: &Frame) -> Self {
+    fn new(f: &Frame, game: &Game) -> Self {
         let t = f.t;
-        let night = night(t);
-        let solo = solo(t);
-        let spark = passage(t, 106.70, 106.91, 107.22, 109.86);
-        let final_bow = smooth((t - 131.88) / 1.12);
-        let sunlight = smooth((t - 105.56) / 1.28);
-        let energy = if chorus(t) || (FEVER..LAST_CHORUS).contains(&t) {
+        let cues = game.routine.cues(t);
+        let night = night(cues.lyrics);
+        let solo = solo(cues.lyrics);
+        let spark = passage(cues.dawn, 106.70, 106.91, 107.22, 109.86);
+        let final_bow = smooth((cues.bow - 131.88) / 1.12);
+        let sunlight = smooth((cues.dawn - 105.56) / 1.28);
+        let energy = if game.routine.catalog {
+            0.34 + 0.66 * fade(t - game.accent, 1.63) * smooth((t - game.accent) / 0.09)
+        } else if chorus(t) || (FEVER..LAST_CHORUS).contains(&t) {
             1.0
         } else {
             0.34
         };
         Self {
+            cues,
             t,
             beat: f.beat,
             pulse: f.pulse * (1.0 - night) * (1.0 - final_bow),
@@ -45,11 +50,11 @@ impl Light {
 
 impl Game {
     pub(super) fn stage(&self, f: &Frame, b: &mut Batch, run: &Run) {
-        let light = Light::new(f);
+        let light = Light::new(f, self);
         let t = f.t;
         let dark = light.night;
         let finale = light.final_bow;
-        let opening = 1.0 - smooth((f.t - 1.9) / 4.3);
+        let opening = 1.0 - smooth((light.cues.intro - 1.9) / 4.3);
         let swing = (f.beat * PI / 8.0).sin();
         let push = 0.075 * run.impact - 0.092 * run.hurt;
         let eye = vec3(
@@ -73,9 +78,11 @@ impl Game {
         horizon(b, &light);
         theater(b, &light);
         ice(b, &light);
-        shooting_star(b, &light);
+        if !self.routine.catalog {
+            shooting_star(b, &light);
+            self.wishes(b, t);
+        }
         celebration(b, &light);
-        self.wishes(b, t);
         self.bursts(b, t);
     }
 
@@ -167,10 +174,11 @@ impl Game {
             }
         }
 
+        let curtain = self.routine.curtain;
         let launch = self
             .jump
             .max(self.duet)
-            .max(if t >= GRAND { GRAND } else { NEVER });
+            .max(if t >= curtain { curtain } else { NEVER });
         let u = (t - launch) / 0.75;
         if (0.0..1.0).contains(&u) {
             b.ring(
@@ -348,7 +356,8 @@ fn horizon(b: &mut Batch, l: &Light) {
 
 fn theater(b: &mut Batch, l: &Light) {
     let moon = l.night;
-    let shade = passage(l.t, 94.45, 96.88, 105.67, 106.90).max(smooth((l.t - 126.68) / 2.37));
+    let shade = passage(l.cues.lyrics, 94.45, 96.88, 105.67, 106.90)
+        .max(smooth((l.cues.bow - 126.68) / 2.37));
     let center = vec3(0.0, 0.34 - 3.41 * shade, -2.93);
     let color = l.tint(0x80f4ff, 0x29476e, 0xfffbda);
     if shade < 0.99 {
@@ -564,9 +573,9 @@ fn shooting_star(b: &mut Batch, l: &Light) {
 }
 
 fn celebration(b: &mut Batch, l: &Light) {
-    let t = l.t;
-    let dawn = passage(t, 106.74, 106.96, 107.63, 111.35);
-    let last = passage(t, 132.38, 132.83, 134.39, 135.75);
+    let dawn = passage(l.cues.dawn, 106.74, 106.96, 107.63, 111.35);
+    let last = passage(l.cues.bow, 132.38, 132.83, 134.39, 135.75);
+    let t = if dawn > 0.0 { l.cues.dawn } else { l.cues.bow };
     let peak = dawn.max(last);
     if peak > 0.0 {
         let start = if dawn > 0.0 { 106.80 } else { 132.50 };

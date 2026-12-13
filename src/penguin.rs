@@ -2,8 +2,12 @@ use crate::prelude::*;
 
 mod cast;
 mod cues;
+mod routine;
 mod sculpt;
 mod stage;
+
+pub use routine::arrange;
+use routine::{Cues, Routine};
 
 const PADS: [Key; 4] = [Key::L1, Key::Left, Key::A, Key::R1];
 const COLORS: [u32; 4] = [0x40dcff, 0xff76ba, 0xffca46, 0x6dfa9e];
@@ -67,6 +71,8 @@ enum Freeze {
 }
 
 pub struct Game {
+    routine: Routine,
+    accent: f32,
     // The head is the first unjudged note. A later note (e.g. the right
     // half of a chord) may be resolved first without consuming its partner.
     head: usize,
@@ -87,6 +93,8 @@ pub struct Game {
 impl Game {
     pub fn new(song: &Song) -> Self {
         Self {
+            routine: Routine::new(song),
+            accent: NEVER,
             head: 0,
             done: vec![false; song.notes.len()],
             pressed: [NEVER; 4],
@@ -112,8 +120,12 @@ impl Game {
         self.hit[lane] = now;
         self.perfect[lane] = perfect;
         self.hits += 1;
-        if self.hits.is_multiple_of(10) && self.hits / 10 <= FRIENDS {
-            self.joined[self.hits / 10 - 1] = now;
+        if note.flags & 1 != 0 {
+            self.accent = now;
+        }
+        let interval = self.routine.recruit_every;
+        if self.hits.is_multiple_of(interval) && self.hits / interval <= FRIENDS {
+            self.joined[self.hits / interval - 1] = now;
         }
 
         // A sung "hey" launches the jumper only after *both* feet land.
@@ -163,7 +175,8 @@ impl Game {
     pub fn update(&mut self, f: &Frame, pad: &Pad, run: &mut Run) {
         let t = f.t;
         let notes = &f.song.notes;
-        if self.freeze == Freeze::Waiting && t >= SWAY {
+        let lyrics = self.routine.cues(t).lyrics;
+        if self.freeze == Freeze::Waiting && lyrics >= SWAY {
             self.freeze = Freeze::Held;
             run.score += 1000;
             run.impact = 1.0;
@@ -176,7 +189,7 @@ impl Game {
                 self.award(f.song, self.head, notes[self.head].t, run);
                 self.advance();
             }
-            if (FEVER..LAST_CHORUS).contains(&t) {
+            if (FEVER..LAST_CHORUS).contains(&lyrics) {
                 let target = ((t - FEVER) * 7.0) as u32 + 1;
                 while self.frenzy < target {
                     let lane = [0, 2, 3, 1][self.frenzy as usize % 4];
@@ -201,7 +214,7 @@ impl Game {
                     continue;
                 }
                 self.pressed[lane] = t;
-                if (FREEZE..SWAY).contains(&t) {
+                if (FREEZE..SWAY).contains(&lyrics) {
                     if self.freeze == Freeze::Waiting {
                         self.freeze = Freeze::Broken;
                         self.stumble(t, lane, 0.12, run);
@@ -223,7 +236,7 @@ impl Game {
                 }
                 if let Some(i) = found {
                     self.award(f.song, i, t, run);
-                } else if (FEVER..LAST_CHORUS).contains(&t) {
+                } else if (FEVER..LAST_CHORUS).contains(&lyrics) {
                     self.rapid_tap(t, lane, run);
                 } else if due {
                     wrong = Some(lane);
@@ -236,6 +249,9 @@ impl Game {
                 self.stumble(t, lane, 0.035, run);
             }
             self.advance();
+        }
+        if self.routine.catalog {
+            return;
         }
         // Two taps per quarter turn. Ease the last spin back to the front.
         let target = if t < LAST_CHORUS {

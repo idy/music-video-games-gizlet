@@ -950,9 +950,10 @@ pub(super) fn draw(b: &mut Batch, g: &Game, f: &Frame, run: &Run, track: &course
         g.form
     };
     let shift = sat((t - g.changed) / 0.339);
-    let reunion = smooth((t - 117.29) / 1.69);
-    let departure = smooth((t - 6.15) / 2.06);
-    let reach = smooth((t - 119.09) / 1.01);
+    let cue = f.cue(COURSE_SECONDS);
+    let reunion = smooth((cue - 117.29) / 1.69);
+    let departure = smooth((cue - 6.15) / 2.06);
+    let reach = smooth((cue - 119.09) / 1.01);
     let opening = 1. - departure;
     let pair = opening + reunion;
     let m = Motion {
