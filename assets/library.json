@@ -1,0 +1,1150 @@
+{
+  "systems": [
+    {
+      "en": "Lanterns",
+      "zh": "灯火之旅",
+      "cn": false,
+      "tracks": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "en": "STEM Institute",
+      "zh": "科学学院",
+      "cn": false,
+      "tracks": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        1,
+        0,
+        25
+      ]
+    },
+    {
+      "en": "Little Science",
+      "zh": "科学探索",
+      "cn": false,
+      "tracks": [
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33
+      ]
+    },
+    {
+      "en": "Science in Chinese",
+      "zh": "科学儿歌",
+      "cn": true,
+      "tracks": [
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41
+      ]
+    },
+    {
+      "en": "Animal Moves",
+      "zh": "动物律动",
+      "cn": false,
+      "tracks": [
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        2,
+        48
+      ]
+    },
+    {
+      "en": "Animal Moves in Chinese",
+      "zh": "动物律动",
+      "cn": true,
+      "tracks": [
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56
+      ]
+    },
+    {
+      "en": "Bug Beat",
+      "zh": "虫虫节拍",
+      "cn": false,
+      "tracks": [
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66
+      ]
+    },
+    {
+      "en": "Sing English",
+      "zh": "唱着学英语",
+      "cn": false,
+      "tracks": [
+        67,
+        68,
+        69,
+        70,
+        71,
+        72,
+        73,
+        74
+      ]
+    },
+    {
+      "en": "Everyday Words",
+      "zh": "日常单词",
+      "cn": false,
+      "tracks": [
+        75,
+        76,
+        77,
+        78,
+        79,
+        80,
+        81,
+        82,
+        83,
+        84
+      ]
+    },
+    {
+      "en": "Verb Forms & Plurals",
+      "zh": "时态和复数",
+      "cn": false,
+      "tracks": [
+        85,
+        86,
+        87,
+        88,
+        89,
+        90,
+        91,
+        92,
+        93,
+        94
+      ]
+    },
+    {
+      "en": "Good Habits",
+      "zh": "好习惯儿歌",
+      "cn": false,
+      "tracks": [
+        95,
+        96,
+        97,
+        98,
+        99,
+        100,
+        101,
+        102
+      ]
+    },
+    {
+      "en": "Good Habits in Chinese",
+      "zh": "好习惯儿歌",
+      "cn": true,
+      "tracks": [
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109,
+        110
+      ]
+    },
+    {
+      "en": "Healthy Me",
+      "zh": "健康歌",
+      "cn": false,
+      "tracks": [
+        111,
+        112,
+        113,
+        114,
+        115,
+        116,
+        117,
+        118,
+        119,
+        120
+      ]
+    },
+    {
+      "en": "Health in Chinese",
+      "zh": "健康歌",
+      "cn": true,
+      "tracks": [
+        121,
+        122,
+        123,
+        124,
+        125,
+        126,
+        127,
+        128,
+        129,
+        130
+      ]
+    },
+    {
+      "en": "Goodnight",
+      "zh": "晚安摇篮曲",
+      "cn": false,
+      "tracks": [
+        131,
+        132,
+        133,
+        134,
+        135,
+        136,
+        137,
+        138
+      ]
+    },
+    {
+      "en": "Goodnight in Chinese",
+      "zh": "晚安摇篮曲",
+      "cn": true,
+      "tracks": [
+        139,
+        140,
+        141,
+        142,
+        143,
+        144,
+        145,
+        146
+      ]
+    }
+  ],
+  "tracks": [
+    {
+      "title": "Solid, Liquid, Gas, Plasma",
+      "seconds": 121.636,
+      "bpm": 86,
+      "count": 149
+    },
+    {
+      "title": "Slide Down the Spectrum",
+      "seconds": 155.398,
+      "bpm": 128,
+      "count": 318
+    },
+    {
+      "title": "Penguin Step Party",
+      "seconds": 135.731,
+      "bpm": 158,
+      "count": 319
+    },
+    {
+      "title": "The Angle Gang",
+      "seconds": 133.769,
+      "bpm": 85,
+      "count": 173
+    },
+    {
+      "title": "Big Number Ladder",
+      "seconds": 167.983,
+      "bpm": 158,
+      "count": 421
+    },
+    {
+      "title": "Binary Boogie",
+      "seconds": 111.419,
+      "bpm": 140,
+      "count": 229
+    },
+    {
+      "title": "Welcome to the Bone Zone",
+      "seconds": 132.886,
+      "bpm": 136,
+      "count": 278
+    },
+    {
+      "title": "Round the Circle",
+      "seconds": 153.076,
+      "bpm": 122,
+      "count": 294
+    },
+    {
+      "title": "The Element Galop, Part One",
+      "seconds": 110.108,
+      "bpm": 118,
+      "count": 202
+    },
+    {
+      "title": "The Element Galop, Part Two",
+      "seconds": 138.146,
+      "bpm": 100,
+      "count": 220
+    },
+    {
+      "title": "Energy Shapeshifter",
+      "seconds": 164.419,
+      "bpm": 90,
+      "count": 228
+    },
+    {
+      "title": "Force Friends",
+      "seconds": 159.972,
+      "bpm": 102,
+      "count": 260
+    },
+    {
+      "title": "Lab Rules Rock",
+      "seconds": 123.645,
+      "bpm": 113,
+      "count": 205
+    },
+    {
+      "title": "Math Word Machine",
+      "seconds": 129.206,
+      "bpm": 105,
+      "count": 193
+    },
+    {
+      "title": "Shape Up, Molecule!",
+      "seconds": 136.497,
+      "bpm": 128,
+      "count": 278
+    },
+    {
+      "title": "Muscle Roll Call",
+      "seconds": 151.683,
+      "bpm": 91,
+      "count": 205
+    },
+    {
+      "title": "Newton's Three",
+      "seconds": 127.523,
+      "bpm": 91,
+      "count": 176
+    },
+    {
+      "title": "Pi Keeps Going",
+      "seconds": 126.199,
+      "bpm": 150,
+      "count": 283
+    },
+    {
+      "title": "Planet Parade",
+      "seconds": 165.058,
+      "bpm": 115,
+      "count": 311
+    },
+    {
+      "title": "Polygon Party",
+      "seconds": 132.933,
+      "bpm": 100,
+      "count": 211
+    },
+    {
+      "title": "Prefix Power",
+      "seconds": 128.962,
+      "bpm": 113,
+      "count": 226
+    },
+    {
+      "title": "Prime Time Countdown",
+      "seconds": 113.869,
+      "bpm": 122,
+      "count": 212
+    },
+    {
+      "title": "Scientific Method Shuffle",
+      "seconds": 155.967,
+      "bpm": 120,
+      "count": 290
+    },
+    {
+      "title": "Seven Base Units",
+      "seconds": 125.154,
+      "bpm": 120,
+      "count": 231
+    },
+    {
+      "title": "Six Machines at Work",
+      "seconds": 133.246,
+      "bpm": 133,
+      "count": 276
+    },
+    {
+      "title": "Thirty-Two Chompers",
+      "seconds": 144.102,
+      "bpm": 167,
+      "count": 375
+    },
+    {
+      "title": "Turn, Earth, Turn!",
+      "seconds": 129.287,
+      "bpm": 102,
+      "count": 218
+    },
+    {
+      "title": "Moonlight Shape Show",
+      "seconds": 126.559,
+      "bpm": 105,
+      "count": 233
+    },
+    {
+      "title": "Pump, Pump, Busy Heart!",
+      "seconds": 130.088,
+      "bpm": 125,
+      "count": 260
+    },
+    {
+      "title": "Shadow Switch!",
+      "seconds": 111.303,
+      "bpm": 107,
+      "count": 175
+    },
+    {
+      "title": "Rainbow, Bend and Shine!",
+      "seconds": 98.962,
+      "bpm": 90,
+      "count": 131
+    },
+    {
+      "title": "Tilt into the Seasons",
+      "seconds": 126.002,
+      "bpm": 85,
+      "count": 167
+    },
+    {
+      "title": "Root Down, Shoot Up!",
+      "seconds": 144.264,
+      "bpm": 140,
+      "count": 312
+    },
+    {
+      "title": "Up, Cloud, Down!",
+      "seconds": 120.313,
+      "bpm": 130,
+      "count": 245
+    },
+    {
+      "title": "白天和黑夜",
+      "seconds": 125.444,
+      "bpm": 125,
+      "count": 254
+    },
+    {
+      "title": "四季轮流转",
+      "seconds": 95.56,
+      "bpm": 98,
+      "count": 149
+    },
+    {
+      "title": "咚咚心跳",
+      "seconds": 117.991,
+      "bpm": 97,
+      "count": 166
+    },
+    {
+      "title": "月亮变变变",
+      "seconds": 131.249,
+      "bpm": 143,
+      "count": 290
+    },
+    {
+      "title": "彩虹的颜色",
+      "seconds": 134.094,
+      "bpm": 122,
+      "count": 244
+    },
+    {
+      "title": "种子发芽",
+      "seconds": 121.509,
+      "bpm": 86,
+      "count": 165
+    },
+    {
+      "title": "影子跟着我",
+      "seconds": 124.156,
+      "bpm": 162,
+      "count": 300
+    },
+    {
+      "title": "水的旅行",
+      "seconds": 121.474,
+      "bpm": 87,
+      "count": 158
+    },
+    {
+      "title": "Bunny Bounce",
+      "seconds": 156.64,
+      "bpm": 107,
+      "count": 255
+    },
+    {
+      "title": "Elephant Sway Parade",
+      "seconds": 141.826,
+      "bpm": 80,
+      "count": 180
+    },
+    {
+      "title": "Frog Hop Stop",
+      "seconds": 134.21,
+      "bpm": 150,
+      "count": 318
+    },
+    {
+      "title": "Giraffe Reach Up",
+      "seconds": 131.691,
+      "bpm": 102,
+      "count": 205
+    },
+    {
+      "title": "Kitty Stretch Swing",
+      "seconds": 141.617,
+      "bpm": 82,
+      "count": 192
+    },
+    {
+      "title": "Quack and Waddle",
+      "seconds": 110.224,
+      "bpm": 90,
+      "count": 149
+    },
+    {
+      "title": "Sparrow Wing Fling",
+      "seconds": 131.412,
+      "bpm": 109,
+      "count": 228
+    },
+    {
+      "title": "小鸟飞飞",
+      "seconds": 111.861,
+      "bpm": 90,
+      "count": 160
+    },
+    {
+      "title": "小猫伸懒腰",
+      "seconds": 107.333,
+      "bpm": 85,
+      "count": 147
+    },
+    {
+      "title": "小鸭摇摇",
+      "seconds": 120.394,
+      "bpm": 88,
+      "count": 165
+    },
+    {
+      "title": "大象甩鼻",
+      "seconds": 123.645,
+      "bpm": 97,
+      "count": 169
+    },
+    {
+      "title": "青蛙跳跳",
+      "seconds": 138.819,
+      "bpm": 125,
+      "count": 279
+    },
+    {
+      "title": "长颈鹿伸脖子",
+      "seconds": 138.784,
+      "bpm": 87,
+      "count": 185
+    },
+    {
+      "title": "企鹅走路",
+      "seconds": 103.978,
+      "bpm": 130,
+      "count": 225
+    },
+    {
+      "title": "小兔蹦蹦",
+      "seconds": 117.352,
+      "bpm": 88,
+      "count": 156
+    },
+    {
+      "title": "Echo Back, Little Bat!",
+      "seconds": 108.18,
+      "bpm": 82,
+      "count": 130
+    },
+    {
+      "title": "Buzz, Waggle, Bee!",
+      "seconds": 114.31,
+      "bpm": 120,
+      "count": 215
+    },
+    {
+      "title": "Crawl, Change, Fly!",
+      "seconds": 112.581,
+      "bpm": 88,
+      "count": 151
+    },
+    {
+      "title": "Chirp, Rub, Chirp!",
+      "seconds": 120.673,
+      "bpm": 120,
+      "count": 228
+    },
+    {
+      "title": "Blink, Blink, Firefly!",
+      "seconds": 109.016,
+      "bpm": 103,
+      "count": 182
+    },
+    {
+      "title": "Ladybug, Munch Munch!",
+      "seconds": 145.994,
+      "bpm": 125,
+      "count": 272
+    },
+    {
+      "title": "Six Legs, Tap Tap!",
+      "seconds": 111.419,
+      "bpm": 105,
+      "count": 194
+    },
+    {
+      "title": "One Foot, Slide Slide!",
+      "seconds": 133.165,
+      "bpm": 95,
+      "count": 201
+    },
+    {
+      "title": "Eight Legs, Tick Tick!",
+      "seconds": 129.403,
+      "bpm": 125,
+      "count": 256
+    },
+    {
+      "title": "Dig, Pat, Squirrel!",
+      "seconds": 96.884,
+      "bpm": 98,
+      "count": 140
+    },
+    {
+      "title": "Who Makes That Sound",
+      "seconds": 100.042,
+      "bpm": 122,
+      "count": 182
+    },
+    {
+      "title": "Color Pop!",
+      "seconds": 128.765,
+      "bpm": 118,
+      "count": 227
+    },
+    {
+      "title": "Ten, Ten, Count Again!",
+      "seconds": 138.656,
+      "bpm": 94,
+      "count": 209
+    },
+    {
+      "title": "Fruit Bowl Boom!",
+      "seconds": 98.765,
+      "bpm": 85,
+      "count": 119
+    },
+    {
+      "title": "Hello, Friend!",
+      "seconds": 131.133,
+      "bpm": 133,
+      "count": 281
+    },
+    {
+      "title": "This Is My Body!",
+      "seconds": 117.271,
+      "bpm": 113,
+      "count": 199
+    },
+    {
+      "title": "Seven-Day Roll Call",
+      "seconds": 103.049,
+      "bpm": 128,
+      "count": 198
+    },
+    {
+      "title": "Weather, What Do You See",
+      "seconds": 132.213,
+      "bpm": 98,
+      "count": 208
+    },
+    {
+      "title": "Big or Small, Long or Short",
+      "seconds": 134.175,
+      "bpm": 136,
+      "count": 287
+    },
+    {
+      "title": "Pencil, Paper, Here We Go!",
+      "seconds": 134.941,
+      "bpm": 120,
+      "count": 270
+    },
+    {
+      "title": "Cup, Bowl, Plate, Spoon!",
+      "seconds": 104.454,
+      "bpm": 91,
+      "count": 147
+    },
+    {
+      "title": "Family in a Photo",
+      "seconds": 144.984,
+      "bpm": 125,
+      "count": 282
+    },
+    {
+      "title": "I Can Say How I Feel",
+      "seconds": 151.033,
+      "bpm": 94,
+      "count": 230
+    },
+    {
+      "title": "Open, Close, Push, Pull!",
+      "seconds": 119.755,
+      "bpm": 143,
+      "count": 246
+    },
+    {
+      "title": "Places on Our Map",
+      "seconds": 141.617,
+      "bpm": 115,
+      "count": 253
+    },
+    {
+      "title": "Room to Room",
+      "seconds": 128.37,
+      "bpm": 87,
+      "count": 174
+    },
+    {
+      "title": "Morning, Noon, Evening, Night!",
+      "seconds": 127.325,
+      "bpm": 167,
+      "count": 336
+    },
+    {
+      "title": "In, On, Under, Next To",
+      "seconds": 131.365,
+      "bpm": 154,
+      "count": 327
+    },
+    {
+      "title": "Am, Is, Are! Was, Were!",
+      "seconds": 103.978,
+      "bpm": 85,
+      "count": 127
+    },
+    {
+      "title": "Boxes, Buses, Babies, Puppies!",
+      "seconds": 135.58,
+      "bpm": 140,
+      "count": 294
+    },
+    {
+      "title": "Go, Went! See, Saw!",
+      "seconds": 118.989,
+      "bpm": 120,
+      "count": 226
+    },
+    {
+      "title": "Mouse, Mice! Foot, Feet!",
+      "seconds": 129.601,
+      "bpm": 105,
+      "count": 213
+    },
+    {
+      "title": "One Cat, Two Cats!",
+      "seconds": 143.347,
+      "bpm": 94,
+      "count": 208
+    },
+    {
+      "title": "Play, Played! Jump, Jumped!",
+      "seconds": 103.931,
+      "bpm": 111,
+      "count": 172
+    },
+    {
+      "title": "Run, Running! Make, Making!",
+      "seconds": 121.671,
+      "bpm": 120,
+      "count": 221
+    },
+    {
+      "title": "Seen, Gone, Eaten, Made!",
+      "seconds": 104.256,
+      "bpm": 120,
+      "count": 193
+    },
+    {
+      "title": "The Cat Runs! The Cats Run!",
+      "seconds": 122.635,
+      "bpm": 128,
+      "count": 268
+    },
+    {
+      "title": "The Verb Family Beat!",
+      "seconds": 115.913,
+      "bpm": 130,
+      "count": 231
+    },
+    {
+      "title": "Scrub-a-Dub Hands",
+      "seconds": 134.012,
+      "bpm": 107,
+      "count": 217
+    },
+    {
+      "title": "Brush, Spit, Smile!",
+      "seconds": 100.286,
+      "bpm": 88,
+      "count": 134
+    },
+    {
+      "title": "Hello, Wave Hello!",
+      "seconds": 94.515,
+      "bpm": 91,
+      "count": 129
+    },
+    {
+      "title": "Stop, Hold, Stay Close!",
+      "seconds": 112.778,
+      "bpm": 143,
+      "count": 251
+    },
+    {
+      "title": "Ready, Set, Get Dressed!",
+      "seconds": 145.228,
+      "bpm": 130,
+      "count": 295
+    },
+    {
+      "title": "Tiny Taste Adventure",
+      "seconds": 118.269,
+      "bpm": 150,
+      "count": 273
+    },
+    {
+      "title": "Toilet Time, Step by Step",
+      "seconds": 110.584,
+      "bpm": 87,
+      "count": 146
+    },
+    {
+      "title": "Home, Toys, Home!",
+      "seconds": 110.34,
+      "bpm": 87,
+      "count": 148
+    },
+    {
+      "title": "牙刷轻轻走",
+      "seconds": 105.893,
+      "bpm": 88,
+      "count": 144
+    },
+    {
+      "title": "牵手过路口",
+      "seconds": 145.506,
+      "bpm": 125,
+      "count": 274
+    },
+    {
+      "title": "衣服找朋友",
+      "seconds": 98.521,
+      "bpm": 154,
+      "count": 258
+    },
+    {
+      "title": "一口尝一尝",
+      "seconds": 103.536,
+      "bpm": 90,
+      "count": 138
+    },
+    {
+      "title": "你好小笑脸",
+      "seconds": 123.842,
+      "bpm": 92,
+      "count": 183
+    },
+    {
+      "title": "玩具回小家",
+      "seconds": 127.569,
+      "bpm": 130,
+      "count": 272
+    },
+    {
+      "title": "厕所慢慢来",
+      "seconds": 136.021,
+      "bpm": 150,
+      "count": 323
+    },
+    {
+      "title": "小手洗干净",
+      "seconds": 116.423,
+      "bpm": 90,
+      "count": 154
+    },
+    {
+      "title": "Rainbow Plate Parade",
+      "seconds": 129.601,
+      "bpm": 107,
+      "count": 217
+    },
+    {
+      "title": "Look Away, Look Far",
+      "seconds": 160.53,
+      "bpm": 102,
+      "count": 257
+    },
+    {
+      "title": "Move, Pause, Play",
+      "seconds": 122.681,
+      "bpm": 128,
+      "count": 246
+    },
+    {
+      "title": "Shade, Hat, Ready!",
+      "seconds": 97.244,
+      "bpm": 107,
+      "count": 160
+    },
+    {
+      "title": "Cozy Night Routine",
+      "seconds": 116.911,
+      "bpm": 87,
+      "count": 159
+    },
+    {
+      "title": "Cover It Quick",
+      "seconds": 112.824,
+      "bpm": 97,
+      "count": 164
+    },
+    {
+      "title": "Easy Tree Groove",
+      "seconds": 136.091,
+      "bpm": 122,
+      "count": 273
+    },
+    {
+      "title": "Tell Them Right Away",
+      "seconds": 104.128,
+      "bpm": 91,
+      "count": 151
+    },
+    {
+      "title": "Doctor Visit, Feelings Welcome",
+      "seconds": 128.324,
+      "bpm": 118,
+      "count": 224
+    },
+    {
+      "title": "Sit and Sip",
+      "seconds": 122.763,
+      "bpm": 125,
+      "count": 238
+    },
+    {
+      "title": "喷嚏躲进臂弯里",
+      "seconds": 119.558,
+      "bpm": 88,
+      "count": 166
+    },
+    {
+      "title": "看医生，有你陪",
+      "seconds": 128.126,
+      "bpm": 120,
+      "count": 267
+    },
+    {
+      "title": "眼睛看看远方",
+      "seconds": 107.983,
+      "bpm": 90,
+      "count": 152
+    },
+    {
+      "title": "坐正站直小树苗",
+      "seconds": 89.186,
+      "bpm": 98,
+      "count": 134
+    },
+    {
+      "title": "每天动一动",
+      "seconds": 154.597,
+      "bpm": 125,
+      "count": 297
+    },
+    {
+      "title": "白开水，慢慢喝",
+      "seconds": 93.436,
+      "bpm": 143,
+      "count": 199
+    },
+    {
+      "title": "蔬果彩虹盘",
+      "seconds": 122.6,
+      "bpm": 83,
+      "count": 149
+    },
+    {
+      "title": "睡饱醒来精神好",
+      "seconds": 108.296,
+      "bpm": 100,
+      "count": 167
+    },
+    {
+      "title": "太阳下，护好我",
+      "seconds": 117.387,
+      "bpm": 85,
+      "count": 153
+    },
+    {
+      "title": "不舒服，告诉大人",
+      "seconds": 148.873,
+      "bpm": 95,
+      "count": 222
+    },
+    {
+      "title": "One More Hug",
+      "seconds": 160.89,
+      "bpm": 130,
+      "count": 346
+    },
+    {
+      "title": "Goodnight, Picture Friends",
+      "seconds": 149.872,
+      "bpm": 111,
+      "count": 292
+    },
+    {
+      "title": "Sail, Dream Boat",
+      "seconds": 133.815,
+      "bpm": 87,
+      "count": 184
+    },
+    {
+      "title": "Sheep Drift By",
+      "seconds": 176.273,
+      "bpm": 86,
+      "count": 231
+    },
+    {
+      "title": "Moon Ribbon",
+      "seconds": 168.099,
+      "bpm": 103,
+      "count": 287
+    },
+    {
+      "title": "Paper Boat, Goodnight",
+      "seconds": 124.643,
+      "bpm": 109,
+      "count": 200
+    },
+    {
+      "title": "Rain Says Goodnight",
+      "seconds": 123.877,
+      "bpm": 95,
+      "count": 194
+    },
+    {
+      "title": "Faraway Glow",
+      "seconds": 172.627,
+      "bpm": 95,
+      "count": 278
+    },
+    {
+      "title": "晚安小动物",
+      "seconds": 145.425,
+      "bpm": 100,
+      "count": 230
+    },
+    {
+      "title": "小羊慢慢数",
+      "seconds": 128.324,
+      "bpm": 80,
+      "count": 160
+    },
+    {
+      "title": "梦的小船",
+      "seconds": 171.42,
+      "bpm": 88,
+      "count": 234
+    },
+    {
+      "title": "星光轻轻闪",
+      "seconds": 123.842,
+      "bpm": 88,
+      "count": 170
+    },
+    {
+      "title": "月光在窗边",
+      "seconds": 142.79,
+      "bpm": 87,
+      "count": 211
+    },
+    {
+      "title": "纸船停在画里",
+      "seconds": 159.763,
+      "bpm": 140,
+      "count": 396
+    },
+    {
+      "title": "雨声在窗外",
+      "seconds": 169.783,
+      "bpm": 109,
+      "count": 306
+    },
+    {
+      "title": "抱抱好梦来",
+      "seconds": 136.811,
+      "bpm": 171,
+      "count": 379
+    }
+  ]
+}
