@@ -10,7 +10,7 @@ const sdk = process.env.GIZLET_INPUT_SDK;
 if (!sdk) throw Error("Use ./scripts/dev.sh test-web or set GIZLET_INPUT_SDK to device-input/web/src");
 const web = new URL("../dist/web/", import.meta.url);
 const standalone = "/pulse-parade/";
-const cartridge = "/play/github.com/idy/music-video-games-gizlet/v0.1.3/";
+const cartridge = "/play/github.com/idy/music-video-games-gizlet/v0.1.4/";
 const progress = "io.github.idy.pulse-parade.progress.v1";
 const chart = JSON.parse(await readFile(new URL("../assets/charts/matter.json", import.meta.url), "utf8"));
 const battle = JSON.parse(await readFile(new URL("../assets/tracks/004.json", import.meta.url), "utf8"));

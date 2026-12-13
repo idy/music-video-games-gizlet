@@ -4,7 +4,7 @@
 
 ![STEM Music Battle](store/cover.png)
 
-**Pick a game, then pick a song.** In version 0.1.3, each of the four planets has its own way to play all 147 songs. That gives you **588 combinations** on one offline cartridge. The 15 albums include 105 songs in English and 42 in Chinese.
+**Pick a game, then pick a song.** Each of the four planets has its own way to play all 147 songs. That gives you **588 combinations** on one offline cartridge. The 15 albums include 105 songs in English and 42 in Chinese.
 
 | Home · Choose a game | Songs · Choose a recording |
 | --- | --- |

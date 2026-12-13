@@ -92,6 +92,9 @@ fn space(b: &mut Batch, t: f32, warp: f32, hue: u32) {
     }
 }
 fn world(b: &mut Batch, id: usize, p: Vec3, r: f32, t: f32, active: bool) {
+    draw_world(b, id, p, r, t, active, 1.64);
+}
+fn draw_world(b: &mut Batch, id: usize, p: Vec3, r: f32, t: f32, active: bool, orbit: f32) {
     let c = tone(id);
     b.globe(p, r, c, id, t, active);
     b.glow(p, r * 1.75, c, 0.8);
@@ -125,7 +128,7 @@ fn world(b: &mut Batch, id: usize, p: Vec3, r: f32, t: f32, active: bool) {
     if active {
         for i in 0..3 {
             let a = t * (0.42 + 0.19 * i as f32) + TAU * noise(230 + i + id);
-            let k = r * (1.64 + i as f32 * 0.07);
+            let k = r * (orbit + i as f32 * 0.07);
             let u = p + axis * vec3(k * a.cos(), 0.08 * r, k * a.sin());
             if i == 0 {
                 b.globe(u, r * 0.123, mix(c, 0xf9bc84, 0.70), id + 2, t, false);
@@ -156,7 +159,7 @@ fn orbital_paths(b: &mut Batch, t: f32) {
         let pos = |u: f32| {
             vec3(
                 u,
-                0.65 + (j as f32 - 1.) * 0.16 - 0.042 * u * u + 0.03 * (t + u).cos(),
+                0.93 + (j as f32 - 1.) * 0.16 - 0.042 * u * u + 0.03 * (t + u).cos(),
                 -0.6,
             )
         };
@@ -342,9 +345,13 @@ pub fn map(app: &App, ui: &Ui, b: &mut Batch) {
         }
         let p = 1. - ease(u.abs());
         let a = u.abs().min(2.);
-        let pos = vec3(u * 3.07, 0.44 - 0.255 * a * a, -0.75 * a + warp * 7.6 * p);
-        let r = (0.53 + 0.56 * p + 0.03 * p * pulse) * (1. - ease(a - 1.));
-        world(b, motif(id), pos, r, t, p > 0.4);
+        // As the camera approaches the selected world, bring its centre
+        // onto the viewing axis so it fills the frame during the warp.
+        let rise = (0.83 - 0.33 * a * a + 0.035 * (t * 1.6 + u).sin()) * (1. - warp * p);
+        let pos = vec3(u * 3.30, rise, -0.75 * a + warp * 7.6 * p);
+        let r = (0.56 + 0.80 * p + 0.035 * p * pulse) * (1. - ease(a - 1.));
+        // Tighter satellite orbits keep the moons clear of adjacent planets.
+        draw_world(b, motif(id), pos, r, t, p > 0.4, 1.54);
     }
     b.flush(ui.w, ui.h);
     if warp > 0.01 {
@@ -354,14 +361,6 @@ pub fn map(app: &App, ui: &Ui, b: &mut Batch) {
         return;
     }
     title(ui, zh);
-    ui.panel(265., 17., 106., 25., 12., 0x13234d, 232);
-    ui.text(
-        318.,
-        21.,
-        16.,
-        if zh { "147 首歌曲" } else { "147 SONGS" },
-        MINT,
-    );
     ui.key(
         399.,
         20.,
@@ -370,37 +369,16 @@ pub fn map(app: &App, ui: &Ui, b: &mut Batch) {
         0x91c8fc,
     );
     ui.key(509., 20., "SELECT", if zh { "EN" } else { "中文" }, MILK);
-    ui.panel(31., 59., 578., 35., 17., 0x090f32, 221);
-    for j in 0..4 {
-        let x = 107. + 142. * j as f32;
-        if j == mode {
-            ui.rect(x - 70., 61., 140., 31., 15., color);
-        }
-        ui.fit_text(
-            x,
-            66.,
-            19.,
-            130.,
-            name(j, zh),
-            if j == mode { INK } else { 0xb6c8ef },
-        );
-    }
     for side in [-1i32, 1] {
-        let x = 320. + side as f32 * 208.;
+        let x = 320. + side as f32 * 221.;
         let i = (mode as i32 + side).rem_euclid(4) as usize;
-        ui.fit_text(x, 276., 18., 164., name(i, zh), 0xbcd3f9);
-        chevron(ui, 320. + side as f32 * 290., 223., -8. * side as f32);
+        if app.drag.abs() < 0.32 {
+            ui.fit_text(x, 258., 18., 156., name(i, zh), 0xc5dbff);
+        }
+        chevron(ui, 320. + side as f32 * 294., 206., -8. * side as f32);
     }
-    ui.panel(
-        ui.left(),
-        309.,
-        ui.right() - ui.left(),
-        ui.bottom() - 309.,
-        0.,
-        0x070c26,
-        218,
-    );
-    ui.text(320., 314., 33., name(mode, zh), MILK);
+    ui.shade_below(246., 371., 0x070c26, 224);
+    ui.text(320., 303., 38., name(mode, zh), MILK);
     let verb = if zh {
         [
             "四键对战，击拍赢过电脑对手",
@@ -417,7 +395,7 @@ pub fn map(app: &App, ui: &Ui, b: &mut Batch) {
         ][mode]
     };
     if app.audio.auditioning().is_some() {
-        ui.fit_text(320., 349., 20., 565., &catalog().tracks[idx].title, color);
+        ui.fit_text(320., 348., 22., 565., &catalog().tracks[idx].title, color);
     } else {
         ui.fit_text(320., 349., 19., 565., verb, color);
     }

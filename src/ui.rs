@@ -136,6 +136,15 @@ impl Ui {
             );
         }
     }
+    pub fn shade_below(&self, from: f32, to: f32, c: u32, alpha: u8) {
+        let start = self.xy(0., from).y.round() as i32;
+        let end = self.xy(0., to).y.round() as i32;
+        let color = rgba(c, alpha);
+        unsafe {
+            r::DrawRectangleGradientV(0, start, self.w as i32, end - start, rgba(c, 0), color);
+            r::DrawRectangle(0, end, self.w as i32, self.h as i32 - end, color);
+        }
+    }
     pub fn tint(&self, col: u32, a: u8) {
         unsafe {
             r::DrawRectangle(0, 0, self.w as i32, self.h as i32, rgba(col, a));
