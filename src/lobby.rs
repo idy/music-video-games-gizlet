@@ -103,7 +103,7 @@ pub fn cover(b: &mut Batch, ui: &Ui, icon: bool) {
         mascot(b, Track::Matter, vec3(0., -0.35, 0.), 2.83, 0.5);
         sparkle(b, vec3(-2.21, 1.66, 2.3), 0.31, MILK);
         sparkle(b, vec3(2.01, 1.87, 2.3), 0.22, GOLD);
-        b.flush();
+        b.flush(ui.w, ui.h);
         return;
     }
     backdrop(b, Track::Matter, 1.09, vec3(1.65, 0., 0.), true);
@@ -125,7 +125,7 @@ pub fn cover(b: &mut Batch, ui: &Ui, icon: bool) {
     mascot(b, Track::Matter, vec3(1.34, -0.70, 1.0), 1.68, 1.12);
     sparkle(b, vec3(-0.34, -1.26, 1.), 0.17, GOLD);
     sparkle(b, vec3(3.38, 1.85, 1.), 0.15, MILK);
-    b.flush();
+    b.flush(ui.w, ui.h);
     wordmark(ui, 86., 120., 1.46, false);
 }
 fn wordmark(ui: &Ui, x: f32, y: f32, k: f32, zh: bool) {
@@ -149,7 +149,7 @@ fn wordmark(ui: &Ui, x: f32, y: f32, k: f32, zh: bool) {
         }
     }
 }
-fn show_hero(b: &mut Batch, id: Track, t: f32, age: f32) {
+fn show_hero(ui: &Ui, b: &mut Batch, id: Track, t: f32, age: f32) {
     let center = vec3(2.02, 0.52, 0.);
     backdrop(b, id, t, center, false);
     let arrival = (1. - age * 3.5).max(0.);
@@ -172,7 +172,7 @@ fn show_hero(b: &mut Batch, id: Track, t: f32, age: f32) {
         Track::Spectrum => 1.24,
     };
     mascot(b, id, p, h * (1. - 0.18 * arrival), t);
-    b.flush();
+    b.flush(ui.w, ui.h);
 }
 #[allow(clippy::too_many_arguments)]
 pub fn home(
@@ -185,7 +185,7 @@ pub fn home(
     best: u32,
     duration: f32,
 ) {
-    show_hero(b, id, t, age);
+    show_hero(ui, b, id, t, age);
     let c = id.color();
     ui.key(27., 19., "X", if zh { "设置" } else { "Settings" }, MINT);
     ui.key(504., 19., "SELECT", if zh { "EN" } else { "中文" }, MILK);
@@ -250,7 +250,7 @@ pub fn home(
     ui.key(509., 435., "A", if zh { "开始" } else { "Play" }, GOLD);
 }
 pub fn guide(ui: &Ui, b: &mut Batch, id: Track, t: f32, zh: bool) {
-    show_hero(b, id, t, 1.);
+    show_hero(ui, b, id, t, 1.);
     let c = id.color();
     ui.print(
         24.,
@@ -353,7 +353,7 @@ pub fn results(
     best: u32,
     demo: bool,
 ) {
-    show_hero(b, id, t, 1.);
+    show_hero(ui, b, id, t, 1.);
     let clear = run.energy > 0.;
     let c = if clear { GOLD } else { CORAL };
     let label = match (demo, zh, clear) {

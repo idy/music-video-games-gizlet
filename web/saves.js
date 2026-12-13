@@ -1,4 +1,5 @@
 addToLibrary({
+  pulse_audio_ready(zh) { return globalThis.pulseAudioReady(zh) ? 1 : 0; },
   pulse_zh() { return navigator.language.startsWith("zh") ? 1 : 0; },
   pulse_active() { return globalThis.gizletInput.active() ? 1 : 0; },
   pulse_state(name, time, score, cursor) {

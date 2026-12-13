@@ -48,7 +48,7 @@ impl Session {
             Mode::Penguin(g) => g.draw(&f, b, run),
         }
         let tris = b.triangles();
-        b.flush();
+        b.flush(ui.w, ui.h);
         match &self.mode {
             Mode::Matter(g) => g.hud(&f, ui, run),
             Mode::Spectrum(g) => g.hud(&f, ui, run),

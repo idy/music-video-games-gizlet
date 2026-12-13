@@ -334,14 +334,13 @@ impl Batch {
     pub fn triangles(&self) -> usize {
         (self.v.len() + self.additive.len()) / 3
     }
-    pub fn flush(&mut self) {
+    // raylib's cached FBO dimensions can outlive a browser resize. The UI
+    // knows the live display size and the exact size of an artwork target.
+    pub fn flush(&mut self, width: f32, height: f32) {
         let solid = self.v.len();
         self.v.append(&mut self.additive);
         unsafe {
-            let (w, h) = (
-                r::rlGetFramebufferWidth().max(1),
-                r::rlGetFramebufferHeight().max(1),
-            );
+            let (w, h) = ((width as i32).max(1), (height as i32).max(1));
             r::DrawRectangleGradientV(0, 0, w, h, rgb(self.top), rgb(self.bottom));
             r::rlDrawRenderBatchActive();
             if self.v.is_empty() {

@@ -224,6 +224,15 @@ impl App {
                     self.go(Screen::Pause);
                     return;
                 }
+                #[cfg(target_os = "emscripten")]
+                {
+                    unsafe extern "C" {
+                        fn pulse_audio_ready(zh: i32) -> i32;
+                    }
+                    if unsafe { pulse_audio_ready(self.save.zh as i32) } == 0 {
+                        return;
+                    }
+                }
                 let song = &self.songs[self.save.album];
                 let Ok(pos) = self.audio.step(dt) else {
                     self.audio.stop(false);
