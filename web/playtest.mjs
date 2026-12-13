@@ -119,8 +119,10 @@ async function play(browser, origin, hosted) {
   const y = hosted ? "KeyN" : "KeyU";
   const listen = (system, album, seconds) => planet(system, album, true, false, seconds);
   const select = async (code, system, album) => {
-    // Check the actual decoder index and clock, not a fleeting settling frame.
-    await key(code);
+    // These are one-step taps. Slow software rendering can delay keyup
+    // beyond menu repeat when Playwright schedules a timed keyboard hold.
+    // The SDK latches even a press released within the same frame.
+    await page.keyboard.press(code);
     await listen(system, album, 0.10);
   };
   const pauseResume = async (system, album) => {

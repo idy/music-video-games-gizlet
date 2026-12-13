@@ -751,6 +751,33 @@ impl App {
 mod tests {
     use super::*;
     #[test]
+    fn short_latched_taps_and_continuous_holds_move_the_correct_number_of_planets() {
+        let mut a = App::new(true);
+        let mut pad = Pad::default();
+        let button = Key::Left as usize;
+        // Two pressed-and-released taps on a slow display, then a real hold.
+        for expected in [2, 1] {
+            let mut tap = gizlet_device_input::Frame::default();
+            tap.presses[button] = true;
+            pad.poll(tap);
+            a.tick(&pad, 0.18, true);
+            pad.poll(Default::default());
+            a.tick(&pad, 0.19, true);
+            assert_eq!(a.save.album, expected);
+        }
+        for (frame, expected) in [0, 0, 0, 0, 0, 2].into_iter().enumerate() {
+            let mut hold = gizlet_device_input::Frame::default();
+            hold.mapped.buttons[button] = true;
+            hold.presses[button] = frame == 0;
+            pad.poll(hold);
+            a.tick(&pad, 0.1, true);
+            assert_eq!(a.save.album, expected);
+        }
+        pad.poll(Default::default());
+        a.tick(&pad, 0.2, true);
+        assert_eq!(a.save.album, 2);
+    }
+    #[test]
     fn rapid_selection_keeps_only_the_last_request() {
         let mut a = App::new(true);
         for key in [Key::Down, Key::Right, Key::Right, Key::Left] {
