@@ -84,7 +84,7 @@ impl Session {
             Mode::Penguin(g) => g.draw(&f, b, run),
         }
         let tris = b.triangles();
-        b.flush(ui.w, ui.h);
+        ui.draw_scene(b);
         if !matches!(self.mode, Mode::Duel(..)) && f.t > ending(self.id, song) {
             let a = ((f.t - ending(self.id, song)) / 0.78).clamp(0., 1.);
             let h = a * a * (3. - 2. * a) * 38.;

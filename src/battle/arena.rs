@@ -115,37 +115,21 @@ impl Lighting {
         let front = (vec3(0., 2.22, 10.) - center).normalize();
         let x = Vec3::Y.cross(front).normalize();
         let y = front.cross(x);
-        let mut last = [(center, 0u32); N];
-        for i in 0..=9 {
+        let arc: [(f32, f32); N] = std::array::from_fn(|j| (j as f32 * TAU / N as f32).sin_cos());
+        let vertices = (0..=9).flat_map(|i| {
             let (v, z) = (i as f32 * PI / 18.).sin_cos();
-            let mut row = last;
-            for (j, vert) in row.iter_mut().enumerate() {
-                let (u, w) = (j as f32 * TAU / N as f32).sin_cos();
+            let row = arc.map(|(u, w)| {
                 let n = (x * u + y * w) * v + front * z;
-                let world = center + n * r;
                 let tint =
                     sat(n.x * (-center.x.signum()) * 0.617 + n.y * 0.521 + n.z * 0.296 + 0.21);
                 let col = mix(self.zenith, self.moon, 0.149 + tint * 0.779);
                 let band = ((w * 0.95 + u * 0.308) * v * 15.43).sin();
                 let glow = (1. - z).powi(3) * 0.764 * tint + 0.038 * (band + 1.) * tint;
-                let c = mix(col, self.lights, glow);
-                *vert = (world, c);
-            }
-            if i > 0 {
-                for j in 0..N {
-                    let k = (j + 1) % N;
-                    let (a, c) = last[j];
-                    let (d, e) = last[k];
-                    let (q, h) = row[k];
-                    let (u, v) = row[j];
-                    if i > 1 {
-                        b.gradient([a, d, q], [Vec3::ZERO; 3], [c, e, h]);
-                    }
-                    b.gradient([a, q, u], [Vec3::ZERO; 3], [c, h, v]);
-                }
-            }
-            last = row;
-        }
+                (center + n * r, Vec3::ZERO, mix(col, self.lights, glow))
+            });
+            row.into_iter().chain([row[0]])
+        });
+        b.grid(N + 1, 10, vertices);
         b.glow(center, r * 1.49, self.lights, 0.225);
     }
 

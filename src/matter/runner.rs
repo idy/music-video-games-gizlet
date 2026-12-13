@@ -38,39 +38,28 @@ impl Bone {
     // the boots a curved toe without using spheres for body segments.
     fn shell<const N: usize>(self, b: &mut Batch, sections: &[(f32, f32, f32, f32, u32)]) {
         let arc: [(f32, f32); N] = std::array::from_fn(|i| (TAU * i as f32 / N as f32).sin_cos());
-        let mut prev = [(Vec3::ZERO, Vec3::Y); N];
-        for (i, &(y, w, d, offset, col)) in sections.iter().enumerate() {
-            let (a, x0, z0, o0, c0) = sections[i.saturating_sub(1)];
-            let (c, x1, z1, o1, _) = sections[(i + 1).min(sections.len() - 1)];
-            let mut ring = prev;
-            for (j, &(x, z)) in arc.iter().enumerate() {
-                let normal = vec3(
-                    x * (c - a),
-                    x * x * (x0 - x1) + z * z * (z0 - z1) + z * (o0 - o1),
-                    z * (c - a),
-                );
-                ring[j] = (
-                    self.pos(vec3(w * x, y, d * z + offset)),
-                    self.q * normal.normalize_or_zero(),
-                );
-            }
-            if i > 0 {
-                for j in 0..N {
-                    let k = (j + 1) % N;
-                    let (p, n) = prev[j];
-                    let (q, m) = prev[k];
-                    let (u, v) = ring[j];
-                    let (r, s) = ring[k];
-                    if x0 > 0. {
-                        b.gradient([p, q, r], [n, m, s], [c0, c0, col]);
-                    }
-                    if w > 0. {
-                        b.gradient([p, r, u], [n, s, v], [c0, col, col]);
-                    }
-                }
-            }
-            prev = ring;
-        }
+        // Join the seam by reusing the first point, including its normal.
+        let vertices = sections
+            .iter()
+            .enumerate()
+            .flat_map(|(i, &(y, w, d, offset, col))| {
+                let (a, x0, z0, o0, _) = sections[i.saturating_sub(1)];
+                let (c, x1, z1, o1, _) = sections[(i + 1).min(sections.len() - 1)];
+                let ring = arc.map(|(x, z)| {
+                    let normal = vec3(
+                        x * (c - a),
+                        x * x * (x0 - x1) + z * z * (z0 - z1) + z * (o0 - o1),
+                        z * (c - a),
+                    );
+                    (
+                        self.pos(vec3(w * x, y, d * z + offset)),
+                        self.q * normal.normalize_or_zero(),
+                        col,
+                    )
+                });
+                ring.into_iter().chain([ring[0]])
+            });
+        b.grid(N + 1, sections.len(), vertices);
     }
 
     fn limb(self, b: &mut Batch, start: Vec3, end: Vec3, width: f32, plate: u32, sleeve: bool) {
@@ -138,10 +127,10 @@ impl Suit {
         h.shell::<20>(b, &profile);
         // A single smoked visor winds past the temples. A reflective brow,
         // recessed gasket and lower luminous seam follow the visor curvature.
-        let visor = |i: i32, j: usize| {
+        let visor = (0..=18).flat_map(|i| {
             let a = (i as f32 - 9.) * 0.185;
             let (s, c) = a.sin_cos();
-            let (y, w, d, col) = [
+            [
                 (-0.162, 0.333, 0.447, RUBBER),
                 (-0.141, 0.344, 0.454, hue),
                 (-0.121, 0.353, 0.46, RUBBER),
@@ -149,20 +138,14 @@ impl Suit {
                 (0.056, 0.367, 0.457, 0x173261),
                 (0.132, 0.352, 0.432, 0x3094b6),
                 (0.154, 0.339, 0.415, RUBBER),
-            ][j];
-            let n = vec3(s, 2.27 * y, -c).normalize();
-            (h.pos(vec3(s * w, y + 0.014 * c, -c * d)), h.q * n, col)
-        };
-        for i in 0..18 {
-            for j in 0..6 {
-                let (a, n, c) = visor(i, j);
-                let (d, m, e) = visor(i, j + 1);
-                let (v, o, _) = visor(i + 1, j + 1);
-                let (u, p, _) = visor(i + 1, j);
-                b.gradient([a, d, v], [n, m, o], [c, e, e]);
-                b.gradient([a, v, u], [n, o, p], [c, e, c]);
-            }
-        }
+            ]
+            .into_iter()
+            .map(move |(y, w, d, col)| {
+                let n = vec3(s, 2.27 * y, -c).normalize();
+                (h.pos(vec3(s * w, y + 0.014 * c, -c * d)), h.q * n, col)
+            })
+        });
+        b.grid(7, 19, visor);
         for side in [-1., 1.] {
             let ear = h.at(vec3(0.347 * side, -0.043, 0.015), Quat::IDENTITY);
             for (x, r, c) in [

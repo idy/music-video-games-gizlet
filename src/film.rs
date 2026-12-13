@@ -565,7 +565,7 @@ pub fn draw(b: &mut Batch, ui: &Ui, scene: Scene, t: f32, zh: bool, sent: Option
             }
         }
     }
-    b.flush(ui.w, ui.h);
+    ui.draw_scene(b);
     if dawn {
         ui.tint(0xfff6cf, (209. * s(7.84, 8.195, t) * s(9.55, 8.2, t)) as u8);
     }

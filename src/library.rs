@@ -193,7 +193,7 @@ pub fn arrangement(mode: usize, index: usize) -> Result<Song, String> {
     adapt(mode, index, &mut song);
     Ok(song)
 }
-fn adapt(mode: usize, index: usize, song: &mut Song) {
+pub fn adapt(mode: usize, index: usize, song: &mut Song) {
     match mode {
         1 => crate::matter::arrange(song, index),
         2 => crate::spectrum::arrange(song, index),
@@ -211,66 +211,101 @@ struct Ratings {
     info: Vec<Rating>,
     order: Vec<usize>,
 }
-static DIFFICULTY: [OnceLock<Ratings>; 4] = [const { OnceLock::new() }; 4];
+// Rank all 588 combinations off-device, never inside a draw call. Each
+// entry contains the song ID, stars and action count in challenge order.
+static DIFFICULTY: OnceLock<[Ratings; 4]> = OnceLock::new();
 fn load_ratings(mode: usize) -> &'static Ratings {
-    DIFFICULTY[mode].get_or_init(|| {
-        // Time pressure in four-second phrases, with a separate cost per
-        // change of direction, switch of state, chord or rapid repeat.
-        let scores: Vec<_> = (0..catalog().tracks.len())
-            .map(|i| {
-                let song = arrangement(mode, i).expect("bundled song");
-                let mut bins = vec![0f32; 1 + (song.duration / 4.) as usize];
-                let mut last_dir = 0;
-                let mut weight = 0.;
-                for (k, n) in song.notes.iter().enumerate() {
-                    let prev = song.notes[k.saturating_sub(1)];
-                    let gap = n.t - prev.t;
-                    let cost = match mode {
-                        1 => {
-                            1. + if prev.lane == n.lane { 0. } else { 0.72 }
-                                + if gap < 1.65 { 0.22 } else { 0. }
+    &DIFFICULTY.get_or_init(|| {
+        let data: [Vec<[usize; 3]>; 4] =
+            serde_json::from_str(include_str!("ratings.json")).expect("rating table");
+        data.map(|rows| {
+            let mut order = Vec::with_capacity(rows.len());
+            let mut info = vec![Rating { stars: 0, count: 0 }; rows.len()];
+            for [id, stars, count] in rows {
+                order.push(id);
+                info[id] = Rating { stars, count };
+            }
+            Ratings { info, order }
+        })
+    })[mode]
+}
+
+#[cfg(test)]
+fn compute_ratings(mode: usize) -> Vec<[usize; 3]> {
+    // Time pressure in four-second phrases, with a separate cost per
+    // change of direction, switch of state, chord or rapid repeat.
+    let scores: Vec<_> = (0..catalog().tracks.len())
+        .map(|i| {
+            let song = arrangement(mode, i).expect("bundled song");
+            let mut bins = vec![0f32; 1 + (song.duration / 4.) as usize];
+            let mut last_dir = 0;
+            let mut weight = 0.;
+            for (k, n) in song.notes.iter().enumerate() {
+                let prev = song.notes[k.saturating_sub(1)];
+                let gap = n.t - prev.t;
+                let cost = match mode {
+                    1 => {
+                        1. + if prev.lane == n.lane { 0. } else { 0.72 }
+                            + if gap < 1.65 { 0.22 } else { 0. }
+                    }
+                    2 => {
+                        let d = (n.lane - prev.lane + 8).rem_euclid(16) - 8;
+                        let flip = d != 0 && last_dir != 0 && d.signum() != last_dir;
+                        if d != 0 {
+                            last_dir = d.signum();
                         }
-                        2 => {
-                            let d = (n.lane - prev.lane + 8).rem_euclid(16) - 8;
-                            let flip = d != 0 && last_dir != 0 && d.signum() != last_dir;
-                            if d != 0 {
-                                last_dir = d.signum();
-                            }
-                            0.4 + 0.31 * d.abs() as f32
-                                + if flip { 0.38 } else { 0. }
-                                + if n.flags & 1 != 0 { 0.6 } else { 0. }
-                        }
-                        _ => {
-                            1. + if gap == 0. {
-                                0.56
-                            } else if gap < 0.42 {
-                                0.25
-                            } else {
-                                0.
-                            } + if n.lane == prev.lane { 0.13 } else { 0. }
-                        }
-                    };
-                    weight += cost;
-                    bins[(n.t / 4.) as usize] += cost;
-                }
-                bins.sort_by(f32::total_cmp);
-                let pressure = weight / song.duration + 0.12 * bins[bins.len() * 9 / 10];
-                (pressure, song.notes.len())
-            })
-            .collect();
-        let mut order: Vec<usize> = (0..scores.len()).collect();
-        order.sort_by(|&a, &b| scores[a].0.total_cmp(&scores[b].0).then(a.cmp(&b)));
-        let cuts =
-            [0.2, 0.4, 0.6, 0.8].map(|p| scores[order[(scores.len() as f32 * p) as usize]].0);
-        let info = scores
-            .iter()
-            .map(|&(pressure, count)| Rating {
-                count,
-                stars: 1 + cuts.partition_point(|&cut| pressure >= cut),
-            })
-            .collect();
-        Ratings { info, order }
-    })
+                        0.4 + 0.31 * d.abs() as f32
+                            + if flip { 0.38 } else { 0. }
+                            + if n.flags & 1 != 0 { 0.6 } else { 0. }
+                    }
+                    _ => {
+                        1. + if gap == 0. {
+                            0.56
+                        } else if gap < 0.42 {
+                            0.25
+                        } else {
+                            0.
+                        } + if n.lane == prev.lane { 0.13 } else { 0. }
+                    }
+                };
+                weight += cost;
+                bins[(n.t / 4.) as usize] += cost;
+            }
+            bins.sort_by(f32::total_cmp);
+            let pressure = weight / song.duration + 0.12 * bins[bins.len() * 9 / 10];
+            (pressure, song.notes.len())
+        })
+        .collect();
+    let mut order: Vec<usize> = (0..scores.len()).collect();
+    order.sort_by(|&a, &b| scores[a].0.total_cmp(&scores[b].0).then(a.cmp(&b)));
+    let cuts = [0.2, 0.4, 0.6, 0.8].map(|p| scores[order[(scores.len() as f32 * p) as usize]].0);
+    order
+        .into_iter()
+        .map(|i| {
+            let (pressure, count) = scores[i];
+            [i, 1 + cuts.partition_point(|&cut| pressure >= cut), count]
+        })
+        .collect()
+}
+
+#[test]
+fn packaged_ratings_match_all_charts() {
+    let rows = [0, 1, 2, 3].map(compute_ratings);
+    let table = format!(
+        "[\n{}\n]\n",
+        rows.iter()
+            .map(|r| serde_json::to_string(r).unwrap())
+            .collect::<Vec<_>>()
+            .join(",\n")
+    );
+    if std::env::var_os("PULSE_WRITE_RATINGS").is_some() {
+        std::fs::write("src/ratings.json", table).unwrap();
+    } else {
+        assert!(
+            table == include_str!("ratings.json"),
+            "Run PULSE_WRITE_RATINGS=1 cargo test --locked packaged_ratings_match_all_charts"
+        );
+    }
 }
 pub fn rating(mode: usize, index: usize) -> Rating {
     load_ratings(mode).info[index]

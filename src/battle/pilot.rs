@@ -28,37 +28,21 @@ impl Mount {
     // at each cross section so the bevels shade smoothly through a turn.
     fn shell<const N: usize>(self, b: &mut Batch, sections: &[(f32, f32, f32, u32)]) {
         let arc: [(f32, f32); N] = std::array::from_fn(|j| (TAU * j as f32 / N as f32).sin_cos());
-        let mut last = [(Vec3::ZERO, Vec3::Y); N];
-        for (i, &(y, w, d, c)) in sections.iter().enumerate() {
-            let (lo, w0, d0, c0) = sections[i.saturating_sub(1)];
+        let vertices = sections.iter().enumerate().flat_map(|(i, &(y, w, d, c))| {
+            let (lo, w0, d0, _) = sections[i.saturating_sub(1)];
             let (hi, w1, d1, _) = sections[(i + 1).min(sections.len() - 1)];
-            let mut row = last;
-            for (j, &(x, z)) in arc.iter().enumerate() {
+            let row = arc.map(|(x, z)| {
                 let normal = vec3(
                     x * (hi - lo),
                     x * x * (w0 - w1) + z * z * (d0 - d1),
                     z * (hi - lo),
                 )
                 .normalize_or_zero();
-                row[j] = (self.at(vec3(x * w, y, z * d)), self.turn * normal);
-            }
-            if i > 0 {
-                for j in 0..N {
-                    let k = (j + 1) % N;
-                    let (a, n) = last[j];
-                    let (v, m) = last[k];
-                    let (e, o) = row[k];
-                    let (u, r) = row[j];
-                    if w0 > 0. {
-                        b.gradient([a, v, e], [n, m, o], [c0, c0, c]);
-                    }
-                    if w > 0. {
-                        b.gradient([a, e, u], [n, o, r], [c0, c, c]);
-                    }
-                }
-            }
-            last = row;
-        }
+                (self.at(vec3(x * w, y, z * d)), self.turn * normal, c)
+            });
+            row.into_iter().chain([row[0]])
+        });
+        b.grid(N + 1, sections.len(), vertices);
     }
     fn panel(self, b: &mut Batch, shape: [Vec3; 4], color: u32, edge: u32) {
         let [a, d, v, e] = shape.map(|p| self.at(p));
@@ -118,30 +102,25 @@ impl Suit {
                 (0.42, 0., 0., self.shell),
             ],
         );
-        let visor = |j: i32, i: usize| {
-            let (x, z) = ((j as f32 - 6.) * 0.241).sin_cos();
-            let (y, w, d, c) = [
-                (-0.212, 0.503, 0.556, JOINT),
-                (-0.139, 0.531, 0.613, 0x19143b),
-                (0.062, 0.54, 0.627, 0x111638),
-                (0.157, 0.523, 0.606, 0x43598a),
-                (0.18, 0.521, 0.593, JOINT),
-            ][i];
-            let tilt = if self.cyan { -0.055 } else { -0.104 };
-            let n = h.turn * vec3(x, 1.5 * y, z).normalize();
-            (h.at(vec3(x * w, y + z * tilt, z * d)), n, c)
-        };
+        let profile = [
+            (-0.212, 0.503, 0.556, JOINT),
+            (-0.139, 0.531, 0.613, 0x19143b),
+            (0.062, 0.54, 0.627, 0x111638),
+            (0.157, 0.523, 0.606, 0x43598a),
+            (0.18, 0.521, 0.593, JOINT),
+        ];
+        let arc: [(f32, f32); 13] = std::array::from_fn(|j| ((j as f32 - 6.) * 0.241).sin_cos());
+        let tilt = if self.cyan { -0.055 } else { -0.104 };
+        let visor = profile.into_iter().flat_map(|(y, w, d, c)| {
+            arc.iter().map(move |&(x, z)| {
+                let n = h.turn * vec3(x, 1.5 * y, z).normalize();
+                (h.at(vec3(x * w, y + z * tilt, z * d)), n, c)
+            })
+        });
+        b.grid(arc.len(), profile.len(), visor);
         for j in 0..12 {
-            for i in 0..4 {
-                let (a, n, c) = visor(j, i);
-                let (u, o, _) = visor(j + 1, i);
-                let (v, r, e) = visor(j + 1, i + 1);
-                let (d, m, _) = visor(j, i + 1);
-                b.gradient([a, u, v], [n, o, r], [c, c, e]);
-                b.gradient([a, v, d], [n, r, m], [c, e, e]);
-            }
-            let seam = |i: i32, v: f32| {
-                let (x, z) = ((i as f32 - 6.) * 0.241).sin_cos();
+            let seam = |i: usize, v: f32| {
+                let (x, z) = arc[i];
                 h.at(vec3(
                     x * 0.553,
                     v - z * if self.cyan { 0.068 } else { 0.141 },

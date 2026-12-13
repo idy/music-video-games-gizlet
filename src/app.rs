@@ -181,7 +181,6 @@ pub struct App {
     pub extra: Option<Song>,
     repeat: f32,
     auto_listen: bool,
-    pub map_beats: Vec<f32>,
     scene: Scene,
     sent: Option<f32>,
     journey_score: u32,
@@ -209,7 +208,6 @@ impl App {
             extra: None,
             repeat: 0.,
             auto_listen: false,
-            map_beats: Vec::new(),
             sorted: false,
             prior_planet: 0,
             drag: 0.,
@@ -249,9 +247,6 @@ impl App {
     }
     fn listen(&mut self) {
         self.auto_listen = false;
-        self.map_beats = library::chart(self.save.album)
-            .map(|c| c.beats)
-            .unwrap_or_default();
         self.audio.audition(Some(self.save.album));
     }
     pub fn preview_time(&self) -> f32 {
@@ -345,7 +340,11 @@ impl App {
             self.session = Session::new(id, &self.songs[index], demo);
             self.audio.start(id)
         } else {
-            let Ok(song) = library::arrangement(mode, index) else {
+            let prepared = self.audio.take_chart(index).map(|mut song| {
+                library::adapt(mode, index, &mut song);
+                song
+            });
+            let Ok(song) = prepared.map_or_else(|| library::arrangement(mode, index), Ok) else {
                 self.go(Screen::Error);
                 return;
             };
@@ -458,7 +457,7 @@ impl App {
                 } else if start {
                     self.start_story();
                 } else if a {
-                    self.save.write();
+                    // Commit the selection on leaving Songs, never block the flight on SD writes.
                     self.audio.sfx(13);
                     self.go(Screen::Warp);
                     self.repeat = 0.;
@@ -478,7 +477,10 @@ impl App {
                 } else if self.age >= 0.66 {
                     self.go(Screen::Songs);
                     self.drag = 0.;
-                    self.auto_listen = self.audio.auditioning().is_none();
+                    // A slow SD read may finish during the flight. Preserve
+                    // that request instead of starting the song a second time.
+                    self.auto_listen =
+                        !self.audio.preview_loading() && self.audio.auditioning().is_none();
                 } else {
                     self.audio.pump_preview(dt);
                 }

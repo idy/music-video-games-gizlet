@@ -1,7 +1,9 @@
 //! The game feeds a small PCM queue from the packaged Opus files. The audio
 //! callback owns the cursor, so a late video frame cannot change the tempo.
+#[cfg(not(target_os = "emscripten"))]
+mod prefetch;
 use crate::{
-    game::{Track, TRACKS},
+    game::{Song, Track, TRACKS},
     library::catalog,
 };
 use opus_pure::{OggOpusReader, OggPacket, OpusDecoder, Trim, MAX_PACKET_SAMPLES};
@@ -10,14 +12,15 @@ use std::{
     collections::VecDeque,
     f32::consts::TAU,
     fs::File,
-    io::BufReader,
-    sync::{Mutex, OnceLock},
+    io::{BufReader, Cursor, Read},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 const RATE: usize = 48000;
 const QUEUE: usize = RATE / 3;
+type Clip = Arc<[u8]>;
 struct Source {
-    reader: OggOpusReader<BufReader<File>>,
+    reader: OggOpusReader<BufReader<Box<dyn Read + Send>>>,
     decoder: OpusDecoder,
     trim: Trim,
     packet: OggPacket,
@@ -27,7 +30,11 @@ struct Source {
     frame: usize,
 }
 impl Source {
+    #[cfg(test)]
     fn open(id: Track) -> Result<Self, String> {
+        Self::classic(id, None)
+    }
+    fn classic(id: Track, cached: Option<&Clip>) -> Result<Self, String> {
         let (start, impact, tail) = match id {
             Track::Matter => (71., 15.55, 113.64),
             Track::Spectrum => (123., 17.85, 147.4),
@@ -42,18 +49,30 @@ impl Source {
             )?,
             Layer::new(&format!("{}-sky", id.id()), tail, 1.38, 0.36)?,
         ];
-        Self::file(&format!("audio/{}", id.id()), layers)
+        if let Some(clip) = cached {
+            Self::from_clip(clip, layers)
+        } else {
+            Self::file(&format!("audio/{}", id.id()), layers)
+        }
     }
     // Auditions play the original recording without the cinematic stems.
     fn recording(index: usize) -> Result<Self, String> {
-        let path = match TRACKS.get(index) {
+        Self::file(&Self::path(index), vec![])
+    }
+    fn path(index: usize) -> String {
+        match TRACKS.get(index) {
             Some(track) => format!("audio/{}", track.id()),
             None => format!("tracks/{index:03}"),
-        };
-        Self::file(&path, vec![])
+        }
     }
     fn file(name: &str, layers: Vec<Layer>) -> Result<Self, String> {
         let file = File::open(format!("assets/{name}.ogg")).map_err(|e| e.to_string())?;
+        Self::reader(Box::new(file), layers)
+    }
+    fn from_clip(clip: &Clip, layers: Vec<Layer>) -> Result<Self, String> {
+        Self::reader(Box::new(Cursor::new(clip.clone())), layers)
+    }
+    fn reader(file: Box<dyn Read + Send>, layers: Vec<Layer>) -> Result<Self, String> {
         let reader =
             OggOpusReader::new(BufReader::with_capacity(65536, file)).map_err(|e| e.to_string())?;
         if reader.head().channel_count != 2 {
@@ -227,6 +246,20 @@ impl Layer {
 const CROSSFADE: usize = RATE / 8;
 const FADE_OUT: usize = RATE / 2;
 
+// Budget in stereo frames from one queue snapshot. The first draw needs
+// only a crossfade of headroom. At 30–60 Hz, subsequent draws replenish
+// normal consumption plus some spare capacity. Only a depleted queue can
+// demand a longer burst. Never chase the callback while decoding.
+fn refill_frames(queued: usize, elapsed: usize, limit: usize) -> usize {
+    let elapsed = elapsed.min(RATE / 5);
+    let budget = (elapsed + RATE / 100).clamp(RATE / 25, RATE / 12);
+    let reserve = CROSSFADE.max(elapsed + RATE / 25);
+    (queued + budget)
+        .max(reserve)
+        .min(limit)
+        .saturating_sub(queued)
+}
+
 #[derive(Default)]
 struct Preview {
     index: Option<usize>,
@@ -265,7 +298,14 @@ impl Preview {
 
     fn append(&mut self, pcm: &[f32]) {
         let first = self.played + self.frames.len();
-        for (i, &[l, r]) in pcm.as_chunks::<2>().0.iter().enumerate() {
+        let stereo = pcm.as_chunks::<2>().0;
+        // For most packets no gain calculation is needed. This producer
+        // also runs under the mixer lock when extending an active preview.
+        if first >= CROSSFADE && first + stereo.len() <= self.end.saturating_sub(FADE_OUT) {
+            self.frames.extend(stereo.iter().map(|&[l, r]| [l, r, 1.]));
+            return;
+        }
+        for (i, &[l, r]) in stereo.iter().enumerate() {
             let frame = first + i;
             let gain = (frame as f32 / CROSSFADE as f32)
                 .min(self.end.saturating_sub(frame) as f32 / FADE_OUT as f32)
@@ -397,24 +437,34 @@ impl Mixer {
         }
     }
     fn fill(&mut self, buf: &mut [f32]) {
-        let play = self.music && !self.paused;
-        let n = (buf.len() / 2).min(self.data.len() / 2);
-        if play {
+        if self.music && !self.paused {
+            let n = (buf.len() / 2).min(self.data.len() / 2);
             self.cursor += n;
             if n < buf.len() / 2 && !self.eof {
                 self.underruns += 1;
             }
-        }
-        for pair in buf.as_chunks_mut::<2>().0 {
-            if play {
-                pair[0] = self.data.pop_front().unwrap_or(0.) * 0.72;
-                pair[1] = self.data.pop_front().unwrap_or(0.) * 0.72;
-            } else if self.menu && !self.preview.paused {
-                *pair = self.preview.sample(self.theme[self.theme_t]);
-                self.theme_t = (self.theme_t + 1) % self.theme.len();
-            } else {
-                pair.fill(0.);
+            // Copy the two contiguous spans of the ring in bulk. Dropping
+            // this drain advances the head without shifting the remainder.
+            let samples = n * 2;
+            let (a, b) = self.data.as_slices();
+            let split = samples.min(a.len());
+            buf[..split].copy_from_slice(&a[..split]);
+            buf[split..samples].copy_from_slice(&b[..samples - split]);
+            self.data.drain(..samples);
+            for value in &mut buf[..samples] {
+                *value *= 0.72;
             }
+            buf[samples..].fill(0.);
+        } else if self.menu && !self.preview.paused {
+            for pair in buf.as_chunks_mut::<2>().0 {
+                *pair = self.preview.sample(self.theme[self.theme_t]);
+                self.theme_t += 1;
+                if self.theme_t == self.theme.len() {
+                    self.theme_t = 0;
+                }
+            }
+        } else {
+            buf.fill(0.);
         }
         for v in &mut self.sfx {
             if let Some((bank, start)) = *v {
@@ -470,7 +520,43 @@ unsafe extern "C" fn render_audio(raw: *mut std::ffi::c_void, n: u32) {
     let out = std::slice::from_raw_parts_mut(raw.cast::<f32>(), n as usize * 2);
     bus().fill(out);
 }
+struct Prepared {
+    id: usize,
+    source: Box<Source>,
+    preview: Preview,
+    chart: Option<Song>,
+    clip: Option<Clip>,
+}
+impl Prepared {
+    fn load(id: usize, cached: Option<Clip>, prefetch: bool) -> Result<Self, String> {
+        // Keep only compressed bytes, never a whole song's decoded PCM.
+        // Web assets already live in MEMFS and must not be copied again.
+        let clip = if prefetch && cached.is_none() {
+            let path = format!("assets/{}.ogg", Source::path(id));
+            Some(Clip::from(std::fs::read(path).map_err(|e| e.to_string())?))
+        } else {
+            cached
+        };
+        let mut source = Box::new(match &clip {
+            Some(bytes) => Source::from_clip(bytes, vec![])?,
+            None => Source::recording(id)?,
+        });
+        let preview = Preview::prepare(id, &mut source)?;
+        let chart = crate::library::chart(id).ok();
+        Ok(Self {
+            id,
+            source,
+            preview,
+            chart,
+            clip,
+        })
+    }
+}
 pub struct Audio {
+    #[cfg(not(target_os = "emscripten"))]
+    loader: Option<prefetch::Worker>,
+    clip: Option<(usize, Clip)>,
+    chart: Option<(usize, Song)>,
     stream: Option<rl::AudioStream>,
     src: Option<Box<Source>>,
     preview_source: Option<Box<Source>>,
@@ -499,6 +585,14 @@ impl Audio {
             }
         }
         Self {
+            #[cfg(not(target_os = "emscripten"))]
+            loader: if stream.is_some() {
+                prefetch::Worker::new()
+            } else {
+                None
+            },
+            clip: None,
+            chart: None,
             stream,
             src: None,
             preview_source: None,
@@ -511,40 +605,90 @@ impl Audio {
     }
     pub fn start(&mut self, track: Track) -> Result<(), String> {
         self.track = track;
-        self.begin(Source::open(track)?)
+        self.begin(Source::classic(track, self.cached(track as usize))?)
     }
     pub fn start_extra(&mut self, index: usize) -> Result<(), String> {
         if let Some(track) = TRACKS.get(index) {
             return self.start(*track);
         }
         self.track = Track::Matter;
-        self.begin(Source::recording(index)?)
+        let source = match self.cached(index) {
+            Some(bytes) => Source::from_clip(bytes, vec![])?,
+            None => Source::recording(index)?,
+        };
+        self.begin(source)
+    }
+    fn cached(&self, id: usize) -> Option<&Clip> {
+        self.clip
+            .as_ref()
+            .filter(|(i, _)| *i == id)
+            .map(|(_, clip)| clip)
+    }
+    pub fn preview_beats(&self) -> &[f32] {
+        self.chart.as_ref().map_or(&[], |(_, song)| &song.beats)
+    }
+    pub fn take_chart(&mut self, id: usize) -> Option<Song> {
+        self.chart
+            .take()
+            .filter(|(i, _)| *i == id)
+            .map(|(_, song)| song)
+    }
+    pub fn preview_loading(&self) -> bool {
+        #[cfg(not(target_os = "emscripten"))]
+        {
+            self.loader.as_ref().is_some_and(prefetch::Worker::pending)
+        }
+        #[cfg(target_os = "emscripten")]
+        {
+            false
+        }
+    }
+    fn cancel_loading(&mut self) {
+        #[cfg(not(target_os = "emscripten"))]
+        if let Some(worker) = &mut self.loader {
+            worker.cancel();
+        }
     }
     pub fn audition(&mut self, index: Option<usize>) {
         let Some(index) = index else {
+            self.cancel_loading();
             self.preview_source = None;
             bus().preview.release();
             return;
         };
         if self.silent || other_audio() || bus().muted {
+            self.cancel_loading();
             self.preview_source = None;
             bus().preview.clear();
             return;
         }
-        let load = || {
-            let mut src = Box::new(Source::recording(index)?);
-            let preview = Preview::prepare(index, &mut src)?;
-            Ok::<_, String>((src, preview))
-        };
-        match load() {
-            Ok((source, preview)) => {
-                self.preview_source = Some(source);
+        #[cfg(not(target_os = "emscripten"))]
+        {
+            let clip = self.cached(index).cloned();
+            if let Some(loader) = &mut self.loader {
+                if loader.request(index, clip) {
+                    return;
+                }
+                self.loader = None;
+            }
+        }
+        self.install(Prepared::load(index, None, false));
+    }
+    fn install(&mut self, result: Result<Prepared, String>) {
+        match result {
+            Ok(track) => {
+                if self.silent || other_audio() || bus().muted {
+                    return;
+                }
+                self.clip = track.clip.map(|v| (track.id, v));
+                self.chart = track.chart.map(|v| (track.id, v));
+                self.preview_source = Some(track.source);
                 let mut m = bus();
                 m.menu = true;
-                m.preview.replace(preview);
+                m.preview.replace(track.preview);
             }
             Err(err) => {
-                eprintln!("Could not preview track {index}: {err}");
+                eprintln!("Could not preview recording: {err}");
                 self.audition(None);
             }
         }
@@ -562,38 +706,48 @@ impl Audio {
         self.preview_source.is_some() && bus().preview.paused
     }
     pub fn pump_preview(&mut self, dt: f32) {
+        #[cfg(not(target_os = "emscripten"))]
+        if let Some(result) = self.loader.as_mut().and_then(prefetch::Worker::poll) {
+            self.install(result);
+        }
         let Some(src) = self.preview_source.as_mut() else {
             return;
         };
-        {
+        let queued = {
             let m = bus();
             if m.preview.index.is_none() {
+                drop(m);
                 self.preview_source = None;
                 return;
             }
-            if m.preview.paused {
+            // prepare() already paid for the initial crossfade. Do not
+            // decode another batch in that frame or while WebAudio waits.
+            if m.preview.paused || m.preview.played == 0 || src.ended {
                 return;
             }
-        }
-        // Leave enough headroom for slower screens without decoding ahead
-        // for every song that the user skips past in the selector.
-        let ahead = (CROSSFADE + (3. * dt.clamp(0., 0.1) * RATE as f32) as usize).min(QUEUE);
-        while !src.ended && bus().preview.frames.len() < ahead {
+            m.preview.frames.len()
+        };
+        let elapsed = (dt.clamp(0., 0.2) * RATE as f32) as usize;
+        let ahead = (CROSSFADE + 3 * elapsed).min(QUEUE);
+        let mut remaining = refill_frames(queued, elapsed, ahead);
+        while !src.ended && remaining > 0 {
             let Ok(pcm) = src.next() else {
                 eprintln!("Could not continue preview");
                 self.audition(None);
                 return;
             };
+            remaining = remaining.saturating_sub(pcm.len() / 2);
             bus().preview.append(pcm);
-            if src.ended {
-                bus().preview.finish_recording();
-            }
+        }
+        if src.ended {
+            bus().preview.finish_recording();
         }
     }
     pub fn cue_scene(&mut self, name: &str) -> Result<(), String> {
         self.begin(Source::file(&format!("score/{name}"), vec![])?)
     }
     fn begin(&mut self, source: Source) -> Result<(), String> {
+        self.cancel_loading();
         self.preview_source = None;
         self.t = 0.;
         self.previous = 0;
@@ -617,6 +771,7 @@ impl Audio {
         Ok(())
     }
     pub fn stop(&mut self, menu: bool) {
+        self.cancel_loading();
         self.src = None;
         self.preview_source = None;
         let mut m = bus();
@@ -674,9 +829,21 @@ impl Audio {
         let Some(src) = self.src.as_mut() else {
             return Ok(());
         };
-        while !src.ended && bus().data.len() < QUEUE * 2 {
+        if src.ended {
+            return Ok(());
+        }
+        let mut remaining = {
+            let m = bus();
+            refill_frames(
+                m.data.len() / 2,
+                m.cursor.saturating_sub(self.previous),
+                QUEUE,
+            )
+        };
+        while !src.ended && remaining > 0 {
             // Packet decoding and all file I/O happen outside the mixer lock.
             let pcm = src.next().map_err(|e| e.to_string())?;
+            remaining = remaining.saturating_sub(pcm.len() / 2);
             bus().data.extend(pcm.iter().copied());
         }
         if src.ended {
@@ -935,6 +1102,66 @@ mod tests {
             assert_eq!(src.frame, RATE * duration);
         }
     }
+    #[test]
+    fn short_prime_recovers_full_headroom_between_irregular_callbacks() {
+        let mut src = Source::recording(3).unwrap();
+        let mut queued = 0;
+        let mut played = 0;
+        let mut packets = 0;
+        // A callback may not run during a draw, or it may run several
+        // times. Include a 192 ms stall after the queue reaches full size.
+        for draw in 0..120 {
+            let consumed = if draw == 50 {
+                9216
+            } else {
+                [0, 1024, 1024, 2048, 1024, 4096][draw % 6]
+            };
+            assert!(queued >= consumed, "underrun at draw {draw}");
+            played += consumed;
+            queued -= consumed;
+            let mut wanted = refill_frames(queued, consumed, QUEUE);
+            while wanted > 0 {
+                let n = src.next().unwrap().len() / 2;
+                assert!(!src.ended);
+                packets += 1;
+                queued += n;
+                wanted = wanted.saturating_sub(n);
+            }
+            assert_eq!(src.frame, played + queued);
+            assert!((CROSSFADE..QUEUE + MAX_PACKET_SAMPLES).contains(&queued));
+            if draw == 0 {
+                assert!(queued < QUEUE / 2);
+                println!("initial buffer: {packets} packets, {queued} stereo frames");
+            }
+            if draw == 49 || draw == 119 {
+                assert!(queued >= QUEUE);
+            }
+        }
+    }
+
+    #[test]
+    fn wrapped_stereo_queue_counts_only_consumed_pcm() {
+        let mut m = Mixer::new();
+        m.music = true;
+        m.menu = false;
+        m.data = VecDeque::with_capacity(8);
+        m.data.extend([0., 0., 0., 0., 0.1, 0.2]);
+        m.data.drain(..4);
+        m.data.extend([0.3, 0.4, 0.5, 0.6, 0.7, 0.8]);
+        assert!(!m.data.as_slices().1.is_empty());
+        let mut out = [1.; 10];
+        m.fill(&mut out);
+        for (i, sample) in out[..8].iter().enumerate() {
+            assert!((*sample - 0.072 * (i + 1) as f32).abs() < 0.00001);
+        }
+        assert_eq!(&out[8..], &[0., 0.]);
+        assert_eq!((m.cursor, m.underruns), (4, 1));
+        m.eof = true;
+        m.fill(&mut out);
+        assert_eq!((m.cursor, m.underruns), (4, 1));
+        assert_eq!(out, [0.; 10]);
+    }
+
     #[test]
     fn mixer_pause_preserves_samples() {
         let mut m = Mixer::new();

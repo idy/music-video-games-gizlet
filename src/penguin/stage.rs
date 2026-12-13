@@ -232,42 +232,31 @@ fn horizon(b: &mut Batch, l: &Light) {
             [c1, c1, c2, c2],
         );
     }
-    let aurora = |x: f32, h: f32| {
+    // All four points of a vertical ribbon share the same wave and hue.
+    let column = |x: f32| {
         let wave = (0.69 * x - 0.18 * l.t).sin();
         let y = 1.96 + wave * 0.55 + (x * 0.31 + l.t * 0.29).cos() * 0.51;
-        let shift = 1.35 * h + h * h * 0.4;
-        vec3(x + shift, y + h * (1.64 + 0.65 * wave), -10.3)
+        let a = (x * 0.719 + 0.51 * l.t).cos() * 0.5 + 0.5;
+        let tint = l.tint(
+            mix(0x765ef6, 0x83faef, a),
+            mix(0x344b90, 0x3fb7b1, a),
+            0xfff3cc,
+        );
+        let seam = mix(tint, sky, 0.11 + 0.15 * (l.t + x * 2.153).sin());
+        [(0., 0.), (0.087, 0.84), (0.35, 0.42), (1., 0.)].map(|(h, w)| {
+            let shift = 1.35 * h + h * h * 0.4;
+            let point = vec3(x + shift, y + h * (1.64 + 0.65 * wave), -10.3);
+            let sky_at = mix(glow, sky, (point.y - 0.52) / 3.08);
+            (point, mix(sky_at, seam, w))
+        })
     };
     for i in -28..28 {
         let x = i as f32 * 0.52;
-        let seam = |x: f32| {
-            let a = (x * 0.719 + 0.51 * l.t).cos() * 0.5 + 0.5;
-            let wave = mix(0x765ef6, 0x83faef, a);
-            let moon = mix(0x344b90, 0x3fb7b1, a);
-            let tint = l.tint(wave, moon, 0xfff3cc);
-            mix(tint, sky, 0.11 + 0.15 * (l.t + x * 2.153).sin())
-        };
-        let z = x + 0.52;
-        let sky_at = |x, h| mix(glow, sky, (aurora(x, h).y - 0.52) / 3.08);
-        for (a, k) in [(0.0, 0.087), (0.087, 0.35), (0.35, 1.0)] {
-            let t = |x, h| {
-                mix(
-                    sky_at(x, h),
-                    seam(x),
-                    if h == 0.087 {
-                        0.84
-                    } else if h == 0.35 {
-                        0.42
-                    } else {
-                        0.0
-                    },
-                )
-            };
-            wash(
-                b,
-                [aurora(x, a), aurora(z, a), aurora(z, k), aurora(x, k)],
-                [t(x, a), t(z, a), t(z, k), t(x, k)],
-            );
+        let left = column(x);
+        let right = column(x + 0.52);
+        for k in 1..4 {
+            let corners = [left[k - 1], right[k - 1], right[k], left[k]];
+            wash(b, corners.map(|v| v.0), corners.map(|v| v.1));
         }
     }
     for i in 0..93 {

@@ -1,5 +1,7 @@
 //! The HUD uses 640 by 480 design coordinates with a responsive safe area.
 //! The scene behind it is full bleed even in wide or tall windows.
+mod scene;
+mod shapes;
 use crate::stage::rgb;
 use glam::Vec2;
 use raylib_sys as r;
@@ -32,6 +34,8 @@ fn load(path: PathBuf, points: &[i32], height: i32) -> r::Font {
     }
 }
 pub struct Ui {
+    scene: scene::Scene,
+    shapes: shapes::Shapes,
     latin: r::Font,
     cjk: r::Font,
     pub scale: f32,
@@ -78,6 +82,8 @@ impl Ui {
             62,
         );
         let mut ui = Self {
+            scene: scene::Scene::new(),
+            shapes: shapes::Shapes::new(),
             latin,
             cjk,
             scale: 1.,
@@ -165,20 +171,32 @@ impl Ui {
             width: w * self.scale,
             height: h * self.scale,
         };
-        unsafe {
-            if radius <= 0. {
+        if radius <= 0. {
+            unsafe {
                 r::DrawRectangleRec(rec, rgba(c, a));
-            } else {
-                r::DrawRectangleRounded(rec, (radius * 2. / w.min(h)).min(1.), 6, rgba(c, a));
             }
+        } else {
+            self.shapes
+                .draw(rec, radius * self.scale, rgba(c, a), false);
         }
     }
     pub fn disc(&self, x: f32, y: f32, r: f32, c: u32) {
-        if r > 0. {
-            unsafe {
-                r::DrawCircleV(self.xy(x, y), r * self.scale, rgb(c));
-            }
-        }
+        self.rect(x - r, y - r, r * 2., r * 2., r, c)
+    }
+    pub fn star(&self, x: f32, y: f32, r: f32, c: u32) {
+        let p = self.xy(x - r, y - r);
+        let side = r * 2. * self.scale;
+        self.shapes.draw(
+            r::Rectangle {
+                x: p.x,
+                y: p.y,
+                width: side,
+                height: side,
+            },
+            0.,
+            rgb(c),
+            true,
+        );
     }
     pub fn line(&self, x: f32, y: f32, to_x: f32, to_y: f32, w: f32, c: u32) {
         unsafe {
@@ -212,7 +230,9 @@ impl Ui {
                 (rad + w * 0.5) * self.scale,
                 from.to_degrees(),
                 to.to_degrees(),
-                ((to - from) * rad * 0.35).clamp(6., 120.) as i32,
+                ((to - from) * (rad * self.scale * 0.65).sqrt())
+                    .ceil()
+                    .clamp(6., 80.) as i32,
                 rgb(c),
             );
         }
@@ -228,20 +248,33 @@ impl Ui {
                 .map_or(t.len(), |p| p.0);
             let (part, tail) = t.split_at(cut);
             t = tail;
-            let str = CString::new(part).unwrap();
+            // The common path needs only a trailing NUL for raylib.
+            let mut buf = [0u8; 256];
+            let long;
+            let ptr = if part.len() < buf.len() {
+                buf[..part.len()].copy_from_slice(part.as_bytes());
+                buf.as_ptr().cast()
+            } else {
+                long = CString::new(part).unwrap();
+                long.as_ptr()
+            };
             let (font, s) = if chinese {
                 (self.cjk, 0.96 * size)
             } else {
                 (self.latin, size)
             };
             let tracking = s * 0.012;
-            let width = unsafe { r::MeasureTextEx(font, str.as_ptr(), s, tracking) }.x;
+            let width = if !show || !tail.is_empty() {
+                unsafe { r::MeasureTextEx(font, ptr, s, tracking) }.x
+            } else {
+                0.
+            };
             if show {
                 let at = self.xy(x + w, y + (size - s) * 0.5);
                 unsafe {
                     r::DrawTextEx(
                         font,
-                        str.as_ptr(),
+                        ptr,
                         v2(at.x.round(), at.y.round()),
                         s * self.scale,
                         tracking * self.scale,
@@ -263,8 +296,10 @@ impl Ui {
         self.print(x - self.width(size, t) * 0.5, y, size, t, c)
     }
     pub fn fit_text(&self, x: f32, y: f32, size: f32, max_w: f32, t: &str, c: u32) {
-        let s = size * (max_w / self.width(size, t).max(0.1)).min(1.);
-        self.text(x, y + (size - s) * 0.5, s, t, c);
+        let width = self.width(size, t);
+        let k = (max_w / width.max(0.1)).min(1.);
+        let s = size * k;
+        self.print(x - width * k * 0.5, y + (size - s) * 0.5, s, t, c);
     }
     pub fn key(&self, x: f32, y: f32, key: &str, label: &str, c: u32) {
         let w = (self.width(17., key) + 15.).max(23.);

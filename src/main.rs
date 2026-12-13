@@ -93,11 +93,11 @@ fn snap(name: &str, target: r::RenderTexture2D) {
         r::UnloadImage(img);
     }
 }
-fn captures(app: &mut App, b: &mut Batch, ui: &Ui, requests: &str) {
+fn captures(app: &mut App, b: &mut Batch, ui: &mut Ui, requests: &str) {
     let out = std::env::var("PULSE_OUT").unwrap_or_else(|_| "dist".to_string());
     std::fs::create_dir_all(&out).unwrap();
     // Render at the exact requested size even when it exceeds a laptop screen.
-    let (w, h) = viewport();
+    let (w, h) = (ui.w as i32, ui.h as i32);
     let target = unsafe { r::LoadRenderTexture(w, h) };
     assert!(unsafe { r::IsRenderTextureValid(target) });
     for request in requests.split(',') {
@@ -190,11 +190,7 @@ fn captures(app: &mut App, b: &mut Batch, ui: &Ui, requests: &str) {
             };
             app.session.seek_replay(song, to, app.save.zh);
         }
-        unsafe {
-            r::BeginDrawing();
-            r::BeginTextureMode(target);
-            r::ClearBackground(stage::rgb(0x13152c));
-        }
+        ui.begin(Some(target), None);
         if let Some(scene) = scene {
             film::draw(b, ui, scene, step as f32 / 60., app.save.zh, Some(6.7));
         } else if mode == "icon" || mode == "cover" {
@@ -221,6 +217,7 @@ fn main() {
     if let Some(path) = std::env::var_os("GIZLET_APP_DIR") {
         let _ = std::env::set_current_dir(path);
     }
+    let handheld = DEVICE || (!WEB && std::env::var_os("PULSE_HANDHELD").is_some());
     let soak = std::env::var_os("PULSE_SOAK").is_some();
     let capture = std::env::var("PULSE_CAPTURE").ok();
     let bench = std::env::var("PULSE_BENCH")
@@ -241,7 +238,7 @@ fn main() {
                 flags |= r::ConfigFlags::FLAG_WINDOW_RESIZABLE as u32
                     | r::ConfigFlags::FLAG_WINDOW_HIGHDPI as u32;
             }
-            if std::env::var_os("PULSE_NO_MSAA").is_none() {
+            if !handheld && std::env::var_os("PULSE_NO_MSAA").is_none() {
                 flags |= r::ConfigFlags::FLAG_MSAA_4X_HINT as u32;
             }
         }
@@ -260,7 +257,11 @@ fn main() {
         if flags & r::ConfigFlags::FLAG_WINDOW_RESIZABLE as u32 != 0 {
             r::SetWindowMinSize(320, 240);
         }
-        let mut p = Box::new(r::rlLoadRenderBatch(10, 1024));
+        let mut p = Box::new(if handheld {
+            r::rlLoadRenderBatch(24, 4096)
+        } else {
+            r::rlLoadRenderBatch(10, 1024)
+        });
         r::rlSetRenderBatchActive(p.as_mut());
         r::SetTargetFPS(if bench.is_some() || capture.is_some() {
             0
@@ -271,14 +272,17 @@ fn main() {
     };
     {
         let mut b = Batch::new();
-        let mut ui = Ui::new(capture.as_ref().map(|_| viewport()));
+        let mut ui = Ui::new(capture.as_ref().filter(|_| !DEVICE).map(|_| viewport()));
+        if handheld {
+            ui.handheld();
+        }
         let mut app = App::new(capture.is_some());
         if let Some(list) = capture {
-            captures(&mut app, &mut b, &ui, &list);
+            captures(&mut app, &mut b, &mut ui, &list);
         } else if soak {
-            full_set(&mut app, &mut b, &ui);
+            full_set(&mut app, &mut b, &mut ui);
         } else if let Some(n) = bench {
-            bench_run(n, &mut app, &mut b, &ui);
+            bench_run(n, &mut app, &mut b, &mut ui);
         } else {
             let mut pad = Pad::default();
             let mut input = gizlet_device_input::Input::default();
@@ -306,10 +310,11 @@ fn main() {
                 }
                 pad.poll(input.read(unsafe { r::GetTime() }));
                 app.tick(&pad, dt, focused);
-                unsafe {
-                    r::BeginDrawing();
-                    r::ClearBackground(stage::rgb(0x101636));
-                }
+                // Only the slow-spinning background of Songs is reusable.
+                // Text, selection, playback, input and gameplay still tick every frame.
+                let sky = (app.screen == Screen::Songs)
+                    .then_some((app.save.planet, (app.time * 15.) as u32));
+                ui.begin(None, sky);
                 app.draw(&ui, &mut b);
                 #[cfg(target_os = "emscripten")]
                 unsafe {
@@ -353,7 +358,7 @@ fn main() {
     }
 }
 // Isolate frame submission cost. Use PULSE_SOAK for end-to-end measurements.
-fn bench_run(n: usize, app: &mut App, b: &mut Batch, ui: &Ui) {
+fn bench_run(n: usize, app: &mut App, b: &mut Batch, ui: &mut Ui) {
     app.audio.mute(true);
     for (i, id) in TRACKS.into_iter().enumerate() {
         let song = &app.songs[i];
@@ -370,10 +375,7 @@ fn bench_run(n: usize, app: &mut App, b: &mut Batch, ui: &Ui) {
             if let Some(tone) = sess.run.sound {
                 app.audio.sfx(tone);
             }
-            unsafe {
-                r::BeginDrawing();
-                r::ClearBackground(stage::rgb(0x151338));
-            }
+            ui.begin(None, None);
             max = max.max(sess.render(song, false, b, ui));
             unsafe {
                 r::EndDrawing();
@@ -390,7 +392,7 @@ fn bench_run(n: usize, app: &mut App, b: &mut Batch, ui: &Ui) {
 
 // Exercise the real output callback, GPU and song clock together at normal
 // speed. The music bus is silenced only after mixing, with no profile writes.
-fn full_set(app: &mut App, b: &mut Batch, ui: &Ui) {
+fn full_set(app: &mut App, b: &mut Batch, ui: &mut Ui) {
     app.audio.mute(true);
     for (i, id) in TRACKS.into_iter().enumerate() {
         let song = &app.songs[i];
@@ -412,10 +414,7 @@ fn full_set(app: &mut App, b: &mut Batch, ui: &Ui) {
             if let Some(tone) = sess.run.sound {
                 app.audio.sfx(tone);
             }
-            unsafe {
-                r::BeginDrawing();
-                r::ClearBackground(stage::rgb(0x151338));
-            }
+            ui.begin(None, None);
             max = max.max(sess.render(song, false, b, ui));
             unsafe {
                 r::EndDrawing();

@@ -108,15 +108,15 @@ fn moon(b: &mut Batch, t: f32, visible: f32, ending: f32) {
         let color = mix(day, 0xffecd9, (rho * lit).powi(18));
         (sky(x + c * r * rho, y + s * r * rho, 167.), color)
     };
-    for ring in [0.0, 0.21, 0.38, 0.56, 0.77, 0.89, 0.96, 1.0].windows(2) {
-        let mut prev = [point(0, ring[0]), point(0, ring[1])];
-        for i in 1..=48 {
-            let next = [point(i, ring[0]), point(i, ring[1])];
-            let [a, p, q, d] = [prev[0], prev[1], next[1], next[0]];
-            wash(b, [a.0, p.0, q.0, d.0], [a.1, p.1, q.1, d.1]);
-            prev = next;
-        }
-    }
+    // Adjacent bands share the same sampled vertices and lighting.
+    let radii = [0.0, 0.21, 0.38, 0.56, 0.77, 0.89, 0.96, 1.0];
+    let disc = (0..=48).flat_map(|i| {
+        radii.into_iter().map(move |rho| {
+            let (p, c) = point(i, rho);
+            (p, Vec3::ZERO, c)
+        })
+    });
+    b.grid(radii.len(), 49, disc);
     let satellite = sky(x + r * 1.82, y + r * 0.96, 162.);
     b.ball(satellite, Vec3::splat(r * 0.053), 0xc4beff);
 }
@@ -151,17 +151,15 @@ fn horizon(b: &mut Batch, t: f32, rise: f32, dawn: f32) {
         let warmth = (1.0 - ((x - x_sun).abs() / 320.).min(1.)).powi(2) * (0.4 + 0.6 * dawn);
         (sky(x, limb(x) + y, 106.), mix(night, day, warmth))
     };
+    let atmosphere = levels.into_iter().flat_map(|level| {
+        (0..=48).map(move |j| {
+            let (p, c) = edge(-720. + j as f32 * 30., level);
+            (p, Vec3::ZERO, c)
+        })
+    });
+    b.grid(49, levels.len(), atmosphere);
     for j in 0..48 {
         let x = -720. + j as f32 * 30.;
-        for band in levels.windows(2) {
-            let [a, p, q, d] = [
-                edge(x, band[0]),
-                edge(x + 30., band[0]),
-                edge(x + 30., band[1]),
-                edge(x, band[1]),
-            ];
-            wash(b, [a.0, p.0, q.0, d.0], [a.1, p.1, q.1, d.1]);
-        }
         if x.abs() < 510. {
             let warmth = (1. - (x - x_sun).abs() / 300.).max(0.);
             let col = mix(0x177aff, 0xff6032, warmth);

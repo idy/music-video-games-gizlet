@@ -406,20 +406,40 @@ impl Track {
     }
 }
 
-fn mist(b: &mut Batch, p: Vec3, w: f32, h: f32, top: u32, shadow: u32) {
-    let mut last = p + Vec3::Y * h;
-    let mut previous = top;
-    for i in 1..=18 {
-        let (x, y) = (TAU * i as f32 / 18.).sin_cos();
-        let next = p + vec3(x * w, y * h, 0.);
-        let tint = mix(top, shadow, sat(0.5 - y * 0.63 + x * 0.29) * 0.92);
-        b.gradient(
-            [p, last, next],
-            [Vec3::ZERO; 3],
-            [mix(top, shadow, 0.119), previous, tint],
-        );
-        previous = tint;
-        last = next;
+// Wisps in a cloud bank differ only in position and scale. Share the
+// gradient around the rim instead of rebuilding it for every single puff.
+struct Mist {
+    top: u32,
+    center: u32,
+    rim: [(f32, f32, u32); 18],
+}
+
+impl Mist {
+    fn new(top: u32, shadow: u32) -> Self {
+        Self {
+            top,
+            center: mix(top, shadow, 0.119),
+            rim: std::array::from_fn(|i| {
+                let (x, y) = (TAU * (i + 1) as f32 / 18.).sin_cos();
+                let tint = mix(top, shadow, sat(0.5 - y * 0.63 + x * 0.29) * 0.92);
+                (x, y, tint)
+            }),
+        }
+    }
+
+    fn draw(&self, b: &mut Batch, p: Vec3, w: f32, h: f32) {
+        let mut last = p + Vec3::Y * h;
+        let mut previous = self.top;
+        for &(x, y, tint) in &self.rim {
+            let next = p + vec3(x * w, y * h, 0.);
+            b.gradient(
+                [p, last, next],
+                [Vec3::ZERO; 3],
+                [self.center, previous, tint],
+            );
+            previous = tint;
+            last = next;
+        }
     }
 }
 
@@ -461,14 +481,7 @@ impl Atmosphere {
         );
         let radius = 6.84 + end * 4.13;
         let light = self.paint(0xfff1a3, 0xe0e0ff, 0xfffcda);
-        mist(
-            b,
-            sun,
-            radius,
-            radius,
-            light,
-            mix(light, 0xffad62, end * 0.653),
-        );
+        Mist::new(light, mix(light, 0xffad62, end * 0.653)).draw(b, sun, radius, radius);
         let corona = sun + vec3(1.68 * (1. - self.escape), -0.571, 5.5);
         b.glow(
             corona,
@@ -495,27 +508,22 @@ impl Atmosphere {
                 }
             }
         }
+        let clouds = Mist::new(cloud, underside);
+        let haze = Mist::new(horizon, underside);
         for i in -5..=5 {
             let k = i as f32;
             let x = 14.94 * k - bend * 6.36;
             let y = (k * 7.938).sin() * 4.53 - end * (4.61 + 1.71 * (k * 1.04).cos());
             let p = vec3(x, y, -84. + (k * 2.74).sin() * 3.);
             for (dx, dy, r) in [(-7., -1., 7.), (0., 0., 8.), (7., -2., 6.)] {
-                mist(b, p + vec3(dx, dy, dy), r, r * 0.71, cloud, underside);
+                clouds.draw(b, p + vec3(dx, dy, dy), r, r * 0.71);
             }
             let p = vec3(
                 k * 11.488 - bend * 6.94,
                 -3.31 + (k * 3.69).cos() * 2.48 - 3.13 * end,
                 -67.,
             );
-            mist(
-                b,
-                p + Vec3::Z * (k * 1.73).cos(),
-                7.68,
-                5.01,
-                horizon,
-                underside,
-            );
+            haze.draw(b, p + Vec3::Z * (k * 1.73).cos(), 7.68, 5.01);
             for side in [-1., 1.] {
                 let travel = distance * 0.28;
                 let tick = (travel / 6.12).floor() + k + side;
@@ -524,7 +532,7 @@ impl Atmosphere {
                     -6.54 + (tick * 2.47).sin() * 1.02 + 1.437 * end,
                     -(k + 5.) * 6.12 + travel.rem_euclid(6.12),
                 );
-                mist(b, c, 6.32, 4.28, cloud, underside);
+                clouds.draw(b, c, 6.32, 4.28);
             }
         }
         if self.cue > 116.36 {
@@ -538,6 +546,8 @@ impl Atmosphere {
             // The wind opens a gap in the canopy. Lower wisps move along
             // the shoulders of the road, well clear of the crossing line.
             let size = (PI * u).sin();
+            let low_clouds = Mist::new(0xfffffc, 0xe8aaa4);
+            let crests = Mist::new(0xfffffd, 0xffd6bb);
             for s in [-1., 1.] {
                 for i in 0..13 {
                     let k = i as f32;
@@ -559,9 +569,9 @@ impl Atmosphere {
                         -24.12 + 28.1 * u - k * 0.86,
                     );
                     let r = size * (2.32 + 0.086 * k);
-                    mist(b, p, r * 1.24, r * 0.806, 0xfffffc, 0xe8aaa4);
+                    low_clouds.draw(b, p, r * 1.24, r * 0.806);
                     let crest = p + vec3(s * r * 0.436, r * 0.339, 0.108);
-                    mist(b, crest, r * 0.849, r * 0.513, 0xfffffd, 0xffd6bb);
+                    crests.draw(b, crest, r * 0.849, r * 0.513);
                 }
             }
         }
@@ -594,7 +604,7 @@ impl Atmosphere {
             );
             let span = 8.61 + 6.4 * (t * 0.17 + k).sin();
             let c = mix(0xffedd0, 0xffac79, (k * 3.161).sin().abs());
-            mist(b, p, span * finish, 0.31, c, 0xf7856c);
+            Mist::new(c, 0xf7856c).draw(b, p, span * finish, 0.31);
         }
         // Gold motes are individually ballistic and taper out near the lens.
         for i in 0..39 {

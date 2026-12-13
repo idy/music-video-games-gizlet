@@ -142,7 +142,7 @@ fn reunion(b: &mut Batch, ui: &Ui, t: f32) {
         }
     }
     crate::matter::pair(b, vec3(x, h + 0.25, 0.), h, t);
-    b.flush(ui.w, ui.h);
+    ui.draw_scene(b);
     ui.side_shade(0x0a0d32);
 }
 fn show_hero(ui: &Ui, b: &mut Batch, id: Track, t: f32, age: f32) {
@@ -168,7 +168,7 @@ fn show_hero(ui: &Ui, b: &mut Batch, id: Track, t: f32, age: f32) {
         Track::Spectrum => 1.24,
     };
     mascot(b, id, p, h * (1. - 0.18 * arrival), t);
-    b.flush(ui.w, ui.h);
+    ui.draw_scene(b);
 }
 pub fn guide(ui: &Ui, b: &mut Batch, id: Track, t: f32, zh: bool, index: usize) {
     let original = id as usize == index;

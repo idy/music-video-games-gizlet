@@ -178,6 +178,10 @@ impl Field {
     fn hull(&self, b: &mut Batch, f: &Frame, run: &Run) {
         let spin = self.roll + 0.5;
         let dirs: [Vec3; 16] = std::array::from_fn(|j| radial(j as f32 - spin));
+        // Every arch shares the same angular samples. Only the wave
+        // amplitude and the longitudinal position depend on the section.
+        let spokes: [Vec3; 49] =
+            std::array::from_fn(|i| radial(i as f32 / 48.0 * 16.0 - self.roll));
         let sky = mix(0x26245f, 0x251644, self.open);
         let offset = f.beat.floor() as i32;
         for k in (offset - 1)..=(offset + 7) {
@@ -292,7 +296,7 @@ impl Field {
             let point = |i: i32| {
                 let u = i as f32 / 48.0;
                 let wave = (u * TAU * count + k as f32 * 0.53 - self.phase * 3.0).sin();
-                let n = radial(u * 16.0 - self.roll);
+                let n = spokes[i as usize];
                 (
                     n,
                     near + n

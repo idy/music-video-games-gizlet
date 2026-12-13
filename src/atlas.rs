@@ -214,20 +214,9 @@ fn motif(mode: usize) -> usize {
 fn name(mode: usize, zh: bool) -> &'static str {
     library::mode_name(mode, zh)
 }
-fn star(ui: &Ui, x: f32, y: f32, r: f32, c: u32) {
-    let p = |j: i32| {
-        let a = (j as f32 * 0.1 - 0.25) * TAU;
-        let len = r * if j % 2 == 0 { 1. } else { 0.48 };
-        vec2(x + len * a.cos(), y + len * a.sin())
-    };
-    for j in 0..10 {
-        ui.tri(vec2(x, y), p(j), p(j + 1), c);
-    }
-}
 fn stars(ui: &Ui, n: usize, x: f32, y: f32, r: f32, s: f32) {
     for j in 0..5 {
-        star(
-            ui,
+        ui.star(
             x + j as f32 * s,
             y,
             r,
@@ -324,12 +313,9 @@ pub fn map(app: &App, ui: &Ui, b: &mut Batch) {
         0.
     };
     let elapsed = app.preview_time();
-    let current = app.map_beats.partition_point(|v| *v <= elapsed);
-    let last = app
-        .map_beats
-        .get(current.saturating_sub(1))
-        .copied()
-        .unwrap_or(0.);
+    let beats = app.audio.preview_beats();
+    let current = beats.partition_point(|v| *v <= elapsed);
+    let last = beats.get(current.saturating_sub(1)).copied().unwrap_or(0.);
     let pulse = if app.audio.auditioning().is_some() && !app.audio.preview_paused() {
         (-10. * (elapsed - last).max(0.)).exp()
     } else {
@@ -353,7 +339,7 @@ pub fn map(app: &App, ui: &Ui, b: &mut Batch) {
         // Tighter satellite orbits keep the moons clear of adjacent planets.
         draw_world(b, motif(id), pos, r, t, p > 0.4, 1.54);
     }
-    b.flush(ui.w, ui.h);
+    ui.draw_scene(b);
     if warp > 0.01 {
         ui.tint(0xe4ffff, (255. * ease((warp - 0.24) / 0.74)) as u8);
     }
@@ -439,10 +425,12 @@ pub fn songs(app: &App, ui: &Ui, b: &mut Batch) {
     let pos = list.iter().position(|&n| n == idx).unwrap_or(0);
     let c = tint(mode);
     let zh = app.save.zh;
-    space(b, app.time, 0., c);
-    world(b, motif(mode), vec3(-3.75, 2.89, 0.), 0.30, app.time, true);
-    world(b, motif(mode), vec3(6.02, -3.95, -3.), 2.7, app.time, false);
-    b.flush(ui.w, ui.h);
+    if !ui.cached_sky() {
+        space(b, app.time, 0., c);
+        world(b, motif(mode), vec3(-3.75, 2.89, 0.), 0.30, app.time, true);
+        world(b, motif(mode), vec3(6.02, -3.95, -3.), 2.7, app.time, false);
+    }
+    ui.draw_scene(b);
     ui.print(86., 18., 25., name(mode, zh), c);
     ui.print(
         86.,
@@ -600,7 +588,7 @@ pub fn guide(app: &App, ui: &Ui, b: &mut Batch) {
     let zh = app.save.zh;
     space(b, app.time, 0., tone(i));
     world(b, i, vec3(2.19, 0.43, 0.), 1.07, app.time, true);
-    b.flush(ui.w, ui.h);
+    ui.draw_scene(b);
     ui.side_shade(0x060c28);
     ui.print(
         25.,
@@ -693,7 +681,7 @@ pub fn outcome(app: &App, ui: &Ui, b: &mut Batch) {
     let c = if win { GOLD } else { CORAL };
     space(b, t, 0., tone(i));
     world(b, i, vec3(2., 0.26, 0.), 1.05, t, true);
-    b.flush(ui.w, ui.h);
+    ui.draw_scene(b);
     let label = match (app.session.demo, win, zh) {
         (true, _, true) => "演示结束",
         (true, _, _) => "DEMO COMPLETE",
@@ -742,7 +730,7 @@ pub fn cover(b: &mut Batch, ui: &Ui, icon: bool) {
     if icon {
         b.camera(Vec3::Z * 10., Vec3::ZERO, 30.);
         world(b, 0, Vec3::ZERO, 2.18, 6.2, true);
-        b.flush(ui.w, ui.h);
+        ui.draw_scene(b);
         let x = 316.;
         let y = 239.;
         for (delta, r, col) in [(5., 21., INK), (0., 15., MILK)] {
@@ -769,7 +757,7 @@ pub fn cover(b: &mut Batch, ui: &Ui, icon: bool) {
         let c = mix(0x1b7ed0, 0x38f6ef, noise(i + 79));
         b.cube(vec3(x, y, -1.), vec3(0.097, h, 0.054), Quat::IDENTITY, c);
     }
-    b.flush(ui.w, ui.h);
+    ui.draw_scene(b);
     ui.side_shade(0x100d33);
     for (j, (label, color, size)) in [
         ("STEM", MINT, 84.),

@@ -1,6 +1,6 @@
 # STEM Music Battle
 
-An offline 3D rhythm game for Gizlet OS. Version 0.1.4 has four game planets, 147 full songs and 588 playable combinations. Setup, controls and key files are in [README.md](README.md).
+An offline 3D rhythm game for Gizlet OS. Version 0.1.5 has four game planets, 147 full songs and 588 playable combinations. Setup, controls and key files are in [README.md](README.md).
 
 ## Commands
 
@@ -41,7 +41,9 @@ The stable mode order is Rhythm Battle, Matter Run, Spectrum Slide and Penguin P
 
 All recordings, the Lanterns score and all source charts ship inside the cartridge. Do not fetch media at build or play time. `scripts/library.py` generates the catalog and four-lane charts from local audio. `src/library.rs` selects an arrangement for each pairing. The original songs for Matter Run, Spectrum Slide and Penguin Party keep their hand-authored charts and word cues. Keep the Freeze and rapid-tap sections exclusive to the original Penguin Step Party pairing. Other pairings use each song’s measured beats and accents.
 
-Derive the one-to-five-star ratings from each mode’s own arrangements. The score reflects action density, short bursts and mode-specific demands such as direction changes, form changes and chords. Keep the challenge list ordered from easiest to hardest within the current mode. Drive choreography, judgments and lyric highlighting from music time. Benchmark dense sections before changing quality.
+Derive the one-to-five-star ratings from each mode’s own arrangements. Refresh the packaged table with `PULSE_WRITE_RATINGS=1 cargo test --locked packaged_ratings_match_all_charts` after chart or rating changes. A normal test run recomputes it and checks for drift. Never scan the whole catalogue from the song picker. The score reflects action density, short bursts and mode-specific demands such as direction changes, form changes and chords. Keep the challenge list ordered from easiest to hardest within the current mode. Drive choreography, judgments and lyric highlighting from music time. Benchmark dense sections before changing quality.
+
+On handhelds keep 3D in one 512×384 offscreen pass before the full-size HUD. The slow planet backdrop in Songs can be reused, while input, controls, notes and judgments update every frame. To check that path on desktop, set `PULSE_HANDHELD=1`. Native preview loading must be cancellable, with no SD access in the mixer or a thread per selection. Keep the browser build single-threaded.
 
 Run `python3 scripts/glyphs.py` after changing Chinese strings. Run `cargo fmt --check` and `cargo clippy --locked --all-targets` before release. Regenerate artwork via `./store/capture.sh`, including `store/songs.png` for the song picker. See the README for the full catalog decode, playback soak and the distinction between desktop evidence and R36S measurements.
 

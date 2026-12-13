@@ -42,55 +42,42 @@ impl Rig {
         closed: bool,
         shape: impl Fn(f32, f32) -> (Vec3, u32),
     ) {
-        const STRIDE: usize = 33;
-        debug_assert!(columns < STRIDE && rows < 15);
-        let mut points = [Vec3::ZERO; STRIDE * 15];
-        let mut normals = [Vec3::ZERO; STRIDE * 15];
-        let mut shades = [0u32; STRIDE * 15];
-        for y in 0..=rows {
-            for x in 0..=columns {
-                let i = y * STRIDE + x;
+        // The same samples feed both the tangent calculation and the
+        // indexed grid. Each normal is computed and uploaded only once.
+        const CAPACITY: usize = 33 * 15;
+        let stride = columns + 1;
+        let count = stride * (rows + 1);
+        let mut samples = [(Vec3::ZERO, 0_u32); CAPACITY];
+        let samples = &mut samples[..count];
+        for (y, row) in samples.chunks_exact_mut(stride).enumerate() {
+            for (x, sample) in row.iter_mut().enumerate() {
                 let (p, c) = shape(x as f32 / columns as f32, y as f32 / rows as f32);
-                points[i] = self.point(p);
-                shades[i] = c;
+                *sample = (self.point(p), c);
             }
         }
-        for y in 0..=rows {
-            for x in 0..=columns {
-                let i = y * STRIDE + x;
-                let a = if x == 0 {
-                    if closed {
-                        i + columns - 1
-                    } else {
-                        i
-                    }
+        let samples = &*samples;
+        let vertices = (0..=rows).flat_map(|y| {
+            let offset = y * stride;
+            let down = y.saturating_sub(1) * stride;
+            let up = (y + 1).min(rows) * stride;
+            (0..=columns).map(move |x| {
+                let a = if x == 0 && closed {
+                    columns - 1
                 } else {
-                    i - 1
+                    x.saturating_sub(1)
                 };
-                let z = if x == columns {
-                    if closed {
-                        i + 1 - columns
-                    } else {
-                        i
-                    }
+                let z = if x == columns && closed {
+                    1
                 } else {
-                    i + 1
+                    (x + 1).min(columns)
                 };
-                let down = if y == 0 { i } else { i - STRIDE };
-                let up = if y == rows { i } else { i + STRIDE };
-                let n = (points[z] - points[a]).cross(points[up] - points[down]);
-                normals[i] = n.normalize_or_zero();
-                if x > 0 && y > 0 {
-                    for ids in [[i - STRIDE - 1, i - STRIDE, i], [i - STRIDE - 1, i, i - 1]] {
-                        b.gradient(
-                            ids.map(|j| points[j]),
-                            ids.map(|j| normals[j]),
-                            ids.map(|j| shades[j]),
-                        );
-                    }
-                }
-            }
-        }
+                let across = samples[offset + z].0 - samples[offset + a].0;
+                let along = samples[up + x].0 - samples[down + x].0;
+                let (p, c) = samples[offset + x];
+                (p, across.cross(along).normalize_or_zero(), c)
+            })
+        });
+        b.grid(stride, rows + 1, vertices);
     }
 }
 

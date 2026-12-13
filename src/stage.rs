@@ -1,6 +1,6 @@
-//! One interleaved stream of lit geometry per frame, with a separate additive
-//! tail. Rotating the streams lets the next frame start while the GPU is busy.
-use glam::{vec3, Mat4, Quat, Vec3};
+//! An indexed stream of opaque geometry with a separate additive tail. Rotate
+//! the vertex and element buffers together to avoid writing into in-flight draws.
+use glam::{vec3, Mat3, Mat4, Quat, Vec3};
 use raylib_sys as r;
 use std::f32::consts::{PI, TAU};
 use std::ffi::CString;
@@ -42,9 +42,11 @@ struct Stream {
     vao: u32,
     vbo: u32,
     cap: usize,
+    ebo: u32,
+    index_cap: usize,
 }
 impl Stream {
-    unsafe fn bind(&mut self, v: &[Vertex]) {
+    unsafe fn bind(&mut self, v: &[Vertex], indices: &[u16]) {
         let size = std::mem::size_of_val(v);
         if self.vao == 0 {
             self.vao = r::rlLoadVertexArray();
@@ -52,6 +54,7 @@ impl Stream {
         if self.vao != 0 {
             r::rlEnableVertexArray(self.vao);
         }
+        let layout_changed = self.vao == 0 || self.cap < size;
         if self.cap < size {
             if self.vbo != 0 {
                 r::rlUnloadVertexBuffer(self.vbo);
@@ -60,19 +63,47 @@ impl Stream {
             self.vbo = r::rlLoadVertexBuffer(std::ptr::null(), self.cap as i32, true);
         }
         r::rlUpdateVertexBuffer(self.vbo, v.as_ptr().cast(), size as i32, 0);
+        if !indices.is_empty() {
+            let bytes = std::mem::size_of_val(indices);
+            if self.index_cap < bytes {
+                if self.ebo != 0 {
+                    r::rlUnloadVertexBuffer(self.ebo);
+                }
+                self.index_cap = bytes.next_power_of_two();
+                self.ebo =
+                    r::rlLoadVertexBufferElement(std::ptr::null(), self.index_cap as i32, true);
+            }
+            r::rlUpdateVertexBufferElements(self.ebo, indices.as_ptr().cast(), bytes as i32, 0);
+        }
+        // A VAO retains the layout across uploads to the same buffer.
+        if !layout_changed {
+            return;
+        }
+        self.layout(0);
+    }
+
+    unsafe fn layout(self, first: usize) {
         r::rlEnableVertexBuffer(self.vbo);
+        let stride = std::mem::size_of::<Vertex>() as i32;
         for (idx, n, ty, off) in [
             (0, 3, r::RL_FLOAT, 0),
             (2, 3, r::RL_FLOAT, 12),
             (3, 4, r::RL_UNSIGNED_BYTE, 24),
         ] {
-            r::rlSetVertexAttribute(idx, n, ty as i32, idx == 3, 28, off);
+            r::rlSetVertexAttribute(
+                idx,
+                n,
+                ty as i32,
+                idx == 3,
+                stride,
+                (first as i32) * stride + off,
+            );
             r::rlEnableVertexAttribute(idx);
         }
     }
 }
 
-fn shaders(menu: bool) -> u32 {
+fn shaders(menu: bool, halo: bool) -> u32 {
     let version = unsafe { r::rlGetVersion() };
     let (vs, fs) = if version == r::rlGlVersion::RL_OPENGL_ES_20 as i32 {
         (
@@ -90,10 +121,16 @@ fn shaders(menu: bool) -> u32 {
             "#version 330\n#define varying in\nout vec4 PIXEL;\n",
         )
     };
-    let vert = CString::new(format!("{}{}", vs, include_str!("toy.vert"))).unwrap();
+    let variant = if menu {
+        "#define PLANET\n"
+    } else if halo {
+        "#define HALO\n"
+    } else {
+        ""
+    };
+    let vert = CString::new(format!("{vs}{variant}{}", include_str!("toy.vert"))).unwrap();
     let frag = CString::new(format!(
-        "{}{}",
-        fs,
+        "{fs}{variant}{}",
         if menu {
             include_str!("planet.frag")
         } else {
@@ -108,8 +145,110 @@ fn shaders(menu: bool) -> u32 {
     );
     shader
 }
+// Latitude/longitude cells are planar. Store their outward planes along with
+// the vertices so each ellipsoid can reject its far side in object space.
+struct Patch {
+    normal: Vec3,
+    offset: f32,
+    first: u16,
+}
+struct Sphere {
+    vertices: Vec<Vec3>,
+    patches: Vec<Patch>,
+    stride: u16,
+}
+impl Sphere {
+    fn new(cols: usize, rows: usize) -> Self {
+        let stride = cols + 1;
+        let mut vertices = Vec::with_capacity(stride * (rows + 1));
+        let mut patches = Vec::with_capacity(cols * rows);
+        for j in 0..=rows {
+            let (y, r) = (PI * (j as f32 / rows as f32 - 0.5)).sin_cos();
+            for i in 0..=cols {
+                let (x, z) = (TAU * i as f32 / cols as f32).sin_cos();
+                vertices.push(vec3(x * r, y, z * r));
+                if i > 0 && j > 0 {
+                    let k = (j - 1) * stride + i - 1;
+                    let a = vertices[k];
+                    let b = vertices[k + 1];
+                    let c = vertices[k + stride];
+                    let d = vertices[k + stride + 1];
+                    let normal = (d - a).cross(c - b).normalize_or_zero();
+                    patches.push(Patch {
+                        normal,
+                        offset: normal.dot(a),
+                        first: k as u16,
+                    });
+                }
+            }
+        }
+        Self {
+            vertices,
+            patches,
+            stride: stride as u16,
+        }
+    }
+    fn indices(&self, out: &mut Vec<u16>, base: u16, eye: Vec3, planet: bool) {
+        let inside = eye.length_squared() <= 1.001;
+        let last = (self.vertices.len() as u16) - 2 * self.stride;
+        out.reserve(self.patches.len() * 6);
+        for cell in &self.patches {
+            if !inside && cell.normal.dot(eye) < cell.offset - 0.001 {
+                continue;
+            }
+            let a = base + cell.first;
+            let b = a + 1;
+            let c = a + self.stride;
+            let d = c + 1;
+            // Retain the original diagonals and skip the zero-area pole faces.
+            if cell.first >= self.stride {
+                out.extend(if planet { [a, d, b] } else { [a, b, c] });
+            }
+            if cell.first < last {
+                out.extend(if planet { [a, c, d] } else { [b, d, c] });
+            }
+        }
+    }
+}
+
+// rlgl uses GL_UNSIGNED_SHORT on all backends. Split exceptionally large
+// scenes at primitive boundaries and rebase the vertex pointers, keeping
+// 0xffff free for fixed-index primitive restart on WebGL 2.
+#[derive(Default)]
+struct Pages(Vec<(usize, usize)>);
+impl Pages {
+    fn base(&mut self, vertices: usize, indices: usize, count: usize) -> u16 {
+        let local = vertices - self.0.last().map_or(0, |p| p.0);
+        if local + count > u16::MAX as usize {
+            self.0.push((vertices, indices));
+            0
+        } else {
+            local as u16
+        }
+    }
+
+    unsafe fn draw(&self, stream: Stream, count: usize) {
+        let mut first = 0;
+        for &(vertex, next) in &self.0 {
+            if next > first {
+                r::rlDrawVertexArrayElements(first as i32, (next - first) as i32, std::ptr::null());
+            }
+            stream.layout(vertex);
+            first = next;
+        }
+        if count > first {
+            r::rlDrawVertexArrayElements(first as i32, (count - first) as i32, std::ptr::null());
+        }
+        if !self.0.is_empty() {
+            stream.layout(0);
+        }
+    }
+}
+
 pub struct Batch {
     v: Vec<Vertex>,
+    indices: Vec<u16>,
+    pages: Pages,
     additive: Vec<Vertex>,
     eye: Vec3,
     at: Vec3,
@@ -119,6 +258,9 @@ pub struct Batch {
     frame: usize,
     buffers: [Stream; 4],
     shader: u32,
+    halo: u32,
+    halo_mvp: i32,
+    halo_power: i32,
     solar: u32,
     solar_mvp: i32,
     solar_eye: i32,
@@ -126,29 +268,32 @@ pub struct Batch {
     clock: Option<f32>,
     mvp: i32,
     view: i32,
-    ball_grid: [Vec3; 88],
+    ball_grid: Sphere,
+    globes: [Sphere; 2],
+    right: Vec3,
+    up: Vec3,
     circle: [Vec3; 37],
 }
 impl Batch {
     pub fn new() -> Self {
-        let shader = shaders(false);
-        let solar = shaders(true);
+        let shader = shaders(false, false);
+        let solar = shaders(true, false);
+        let halo = shaders(false, true);
+        let halo_mvp = unsafe { r::rlGetLocationUniform(halo, c"mvp".as_ptr()) };
+        let halo_power = unsafe { r::rlGetLocationUniform(halo, c"power".as_ptr()) };
         let solar_mvp = unsafe { r::rlGetLocationUniform(solar, c"mvp".as_ptr()) };
         let solar_eye = unsafe { r::rlGetLocationUniform(solar, c"eye".as_ptr()) };
         let solar_time = unsafe { r::rlGetLocationUniform(solar, c"age".as_ptr()) };
         let mvp = unsafe { r::rlGetLocationUniform(shader, c"mvp".as_ptr()) };
         let view = unsafe { r::rlGetLocationUniform(shader, c"eye".as_ptr()) };
-        let ball_grid = std::array::from_fn(|i| {
-            let (y, c) = (PI * ((i / 11) as f32 / 7. - 0.5)).sin_cos();
-            let (x, z) = (TAU * (i % 11) as f32 / 10.).sin_cos();
-            vec3(x * c, y, z * c)
-        });
         let circle = std::array::from_fn(|i| {
             let (s, c) = (i as f32 * TAU / 36.).sin_cos();
             vec3(c, s, 0.)
         });
         Self {
-            v: Vec::with_capacity(45000),
+            v: Vec::with_capacity(24000),
+            indices: Vec::with_capacity(45000),
+            pages: Pages::default(),
             additive: Vec::with_capacity(900),
             eye: Vec3::Z,
             at: Vec3::ZERO,
@@ -159,54 +304,60 @@ impl Batch {
             buffers: [Stream::default(); 4],
             shader,
             solar,
+            halo,
+            halo_mvp,
+            halo_power,
             solar_mvp,
             solar_eye,
             solar_time,
             clock: None,
             mvp,
             view,
-            ball_grid,
+            ball_grid: Sphere::new(10, 7),
+            globes: [Sphere::new(24, 12), Sphere::new(44, 22)],
+            right: Vec3::X,
+            up: Vec3::Y,
             circle,
         }
     }
     pub fn globe(&mut self, p: Vec3, r: f32, hue: u32, seed: usize, time: f32, detailed: bool) {
         self.clock = Some(time);
-        let steps = if detailed { 44 } else { 24 };
-        let mut previous = [vx(p, Vec3::Y, hue); 45];
-        let mut row = previous;
-        for y in 0..=steps / 2 {
-            let (yy, rr) = (PI * (2. * y as f32 / steps as f32 - 0.5)).sin_cos();
-            for (i, w) in row.iter_mut().enumerate().take(steps + 1) {
-                let (x, z) = (TAU * i as f32 / steps as f32).sin_cos();
-                let norm = vec3(x * rr, yy, z * rr);
-                *w = vx(p + r * norm, norm, hue);
-                w.col[3] = (seed % 200 + 5) as u8;
-            }
-            if y > 0 {
-                for x in 0..steps {
-                    self.v.extend([
-                        previous[x],
-                        row[x],
-                        row[x + 1],
-                        previous[x],
-                        row[x + 1],
-                        previous[x + 1],
-                    ]);
-                }
-            }
-            std::mem::swap(&mut row, &mut previous);
-        }
+        let mesh = &self.globes[detailed as usize];
+        let base = self
+            .pages
+            .base(self.v.len(), self.indices.len(), mesh.vertices.len());
+        let alpha = (seed % 200 + 5) as u8;
+        self.v.extend(mesh.vertices.iter().map(|&n| {
+            let mut vertex = vx(p + r * n, n, hue);
+            vertex.col[3] = alpha;
+            vertex
+        }));
+        mesh.indices(
+            &mut self.indices,
+            base,
+            (self.eye - p) / r.max(0.00001),
+            true,
+        );
     }
     pub fn camera(&mut self, eye: Vec3, target: Vec3, fovy: f32) {
         self.eye = eye;
         self.at = target;
         self.fov = fovy;
+        let forward = (target - eye).normalize_or_zero();
+        self.right = forward.cross(Vec3::Y).normalize_or_zero();
+        self.up = self.right.cross(forward);
     }
     pub fn sky(&mut self, a: u32, b: u32) {
         self.top = a;
         self.bottom = b;
     }
+    #[inline]
+    fn triangle(&mut self) {
+        let i = self.pages.base(self.v.len(), self.indices.len(), 3);
+        self.indices.extend([i, i + 1, i + 2]);
+    }
     pub fn tri(&mut self, p: Vec3, q: Vec3, r: Vec3, c: u32) {
+        self.triangle();
         self.v.extend([
             vx(p, Vec3::ZERO, c),
             vx(q, Vec3::ZERO, c),
@@ -218,9 +369,55 @@ impl Batch {
     }
     fn plane(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, n: Vec3, col: u32) {
         let [a, b, c, d] = [a, b, c, d].map(|p| vx(p, n, col));
-        self.v.extend([a, b, c, a, c, d]);
+        let i = self.pages.base(self.v.len(), self.indices.len(), 4);
+        self.v.extend([a, b, c, d]);
+        self.indices.extend([i, i + 1, i + 2, i, i + 2, i + 3]);
     }
+    /// Row-major colored vertices. Preserve the caller's order and diagonal
+    /// so a deforming grid shades exactly like the same individual triangles.
+    pub fn grid(
+        &mut self,
+        cols: usize,
+        rows: usize,
+        vertices: impl Iterator<Item = (Vec3, Vec3, u32)>,
+    ) {
+        if cols < 2 || rows < 2 {
+            return;
+        }
+        let count = cols
+            .checked_mul(rows)
+            .filter(|&n| n <= u16::MAX as usize)
+            .expect("grid exceeds a single index page");
+        let start = self.v.len();
+        let base = self.pages.base(start, self.indices.len(), count);
+        self.v
+            .extend(vertices.take(count).map(|(p, n, c)| vx(p, n, c)));
+        assert_eq!(self.v.len() - start, count, "incomplete grid");
+        let collapsed = |row: usize| {
+            let offset = start + row * cols;
+            self.v[offset + 1..offset + cols]
+                .iter()
+                .all(|v| v.pos == self.v[offset].pos)
+        };
+        let first_pole = collapsed(0);
+        let last_pole = collapsed(rows - 1);
+        self.indices.reserve(6 * (cols - 1) * (rows - 1));
+        for y in 0..rows - 1 {
+            for x in 0..cols - 1 {
+                let a = base + (y * cols + x) as u16;
+                let d = a + cols as u16;
+                if y > 0 || !first_pole {
+                    self.indices.extend([a, a + 1, d + 1]);
+                }
+                if y + 2 < rows || !last_pole {
+                    self.indices.extend([a, d + 1, d]);
+                }
+            }
+        }
+    }
+
     pub fn gradient(&mut self, p: [Vec3; 3], n: [Vec3; 3], c: [u32; 3]) {
+        self.triangle();
         self.v.extend([
             vx(p[0], n[0], c[0]),
             vx(p[1], n[1], c[1]),
@@ -228,6 +425,7 @@ impl Batch {
         ]);
     }
     pub fn face(&mut self, p: [Vec3; 3], n: [Vec3; 3], c: u32) {
+        self.triangle();
         self.v
             .extend([vx(p[0], n[0], c), vx(p[1], n[1], c), vx(p[2], n[2], c)]);
     }
@@ -236,20 +434,18 @@ impl Batch {
     }
     pub fn orb(&mut self, p: Vec3, r: Vec3, q: Quat, c: u32) {
         let inv = r.abs().max(Vec3::splat(0.00001)).recip();
-        let a = self
-            .ball_grid
-            .map(|n| vx(p + q * (n * r), q * (n * inv).normalize_or_zero(), c));
-        self.v.reserve(360);
-        for j in 0..7 {
-            for i in j * 11..j * 11 + 10 {
-                if j != 0 {
-                    self.v.extend([a[i], a[i + 1], a[i + 11]]);
-                }
-                if j != 6 {
-                    self.v.extend([a[i + 1], a[i + 12], a[i + 11]]);
-                }
-            }
-        }
+        let mesh = &self.ball_grid;
+        let base = self
+            .pages
+            .base(self.v.len(), self.indices.len(), mesh.vertices.len());
+        let rot = Mat3::from_quat(q);
+        let local_eye = rot.transpose() * (self.eye - p) * inv;
+        self.v.extend(
+            mesh.vertices
+                .iter()
+                .map(|&n| vx(p + rot * (n * r), rot * (n * inv).normalize_or_zero(), c)),
+        );
+        mesh.indices(&mut self.indices, base, local_eye, false);
     }
     pub fn dot(&mut self, p: Vec3, r: f32, c: u32) {
         // Icosahedron vertices on a unit sphere.
@@ -270,6 +466,9 @@ impl Batch {
             vec3(-s, 0., a),
         ]
         .map(|n| vx(p + r * n, n, c));
+        let base = self.pages.base(self.v.len(), self.indices.len(), v.len());
+        self.v.extend(v);
+        self.indices.reserve(60);
         for [i, j, k] in [
             [0, 11, 5],
             [0, 5, 1],
@@ -292,30 +491,37 @@ impl Batch {
             [8, 6, 7],
             [9, 8, 1],
         ] {
-            self.v.extend([v[i], v[j], v[k]]);
+            self.indices.extend([base + i, base + j, base + k]);
         }
     }
     pub fn cube(&mut self, p: Vec3, size: Vec3, q: Quat, c: u32) {
         let h = size * 0.5;
-        let (x, y, z) = (q * Vec3::X, q * Vec3::Y, q * Vec3::Z);
+        let rot = Mat3::from_quat(q);
+        let [x, y, z] = [rot.x_axis, rot.y_axis, rot.z_axis];
         let (a, b, d) = (x * h.x, y * h.y, z * h.z);
+        let eye = self.eye - p;
+        let inside = (rot.transpose() * eye).abs().cmple(h.abs()).all();
         for (n, v, r, s) in [(x, a, b, d), (y, b, d, a), (z, d, a, b)] {
-            self.plane(
-                p + v - r - s,
-                p + v + r - s,
-                p + v + r + s,
-                p + v - r + s,
-                n,
-                c,
-            );
-            self.plane(
-                p - v - r - s,
-                p - v + r - s,
-                p - v + r + s,
-                p - v - r + s,
-                -n,
-                c,
-            );
+            if inside || n.dot(eye - v) >= 0. {
+                self.plane(
+                    p + v - r - s,
+                    p + v + r - s,
+                    p + v + r + s,
+                    p + v - r + s,
+                    n,
+                    c,
+                );
+            }
+            if inside || n.dot(eye + v) <= 0. {
+                self.plane(
+                    p - v - r - s,
+                    p - v + r - s,
+                    p - v + r + s,
+                    p - v - r + s,
+                    -n,
+                    c,
+                );
+            }
         }
     }
     pub fn rod(&mut self, a: Vec3, b: Vec3, r: f32, c: u32) {
@@ -330,28 +536,58 @@ impl Batch {
             return;
         }
         let n = (b - a) / h;
-        let (u, v) = n.any_orthonormal_pair();
-        let tilt = n * ((r - s) / h);
+        let mut w = n.any_orthonormal_pair().0;
+        let slope = (r - s) / h;
+        let tilt = n * slope;
+        let scale = (1. + slope * slope).sqrt().recip();
         let (sn, cs) = (TAU / N as f32).sin_cos();
-        let mut w = u;
-        for _ in 0..N {
-            let next = cs * w + sn * n.cross(w);
-            let (x, y, z, t) = (a + r * w, a + r * next, b + s * next, b + s * w);
-            let (i, j) = (
-                (w + tilt).normalize_or_zero(),
-                (next + tilt).normalize_or_zero(),
-            );
-            if r > 0. {
-                self.face([a, x, y], [-n; 3], col);
-                self.face([x, y, z], [i, j, j], col);
+        let eye = self.eye - a;
+        let along = eye.dot(n);
+        let inner =
+            along >= 0. && along <= h && (eye - along * n).length_squared() < r.max(s).powi(2);
+        let cap_a = r > 0. && (along <= 0. || inner);
+        let cap_b = s > 0. && (along >= h || inner);
+        let stride = 2 + cap_a as u16 + cap_b as u16;
+        let count = 2 + (N + 1) * stride as usize;
+        let base = self.pages.base(self.v.len(), self.indices.len(), count);
+        self.v.reserve(count);
+        self.indices.reserve(9 * N);
+        self.v.extend([vx(a, -n, col), vx(b, n, col)]);
+        let mut i = base + 2;
+        for k in 0..=N {
+            let x = a + r * w;
+            let z = b + s * w;
+            let normal = (w + tilt) * scale;
+            self.v.extend([vx(x, normal, col), vx(z, normal, col)]);
+            if cap_a {
+                self.v.push(vx(x, -n, col));
             }
-            if s > 0. {
-                self.face([b, t, z], [n; 3], col);
-                self.face([x, z, t], [i, j, i], col);
+            if cap_b {
+                self.v.push(vx(z, n, col));
+            }
+            if k == N {
+                break;
+            }
+            let j = i + stride;
+            if cap_a {
+                self.indices.extend([base, i + 2, j + 2]);
+            }
+            if cap_b {
+                self.indices.extend([base + 1, j - 1, j + stride - 1]);
+            }
+            let next = cs * w + sn * n.cross(w);
+            // The side plane through both rims also works at a cone's apex.
+            if inner || (w + next).dot(eye) >= (1. + cs) * (r - slope * along) - 0.0001 {
+                if r > 0. {
+                    self.indices.extend([i, j, j + 1]);
+                }
+                if s > 0. {
+                    self.indices.extend([i, j + 1, i + 1]);
+                }
             }
             w = next;
+            i = j;
         }
-        let _ = v;
     }
     pub fn ring(&mut self, p: Vec3, n: Vec3, r: f32, w: f32, c: u32) {
         let n = n.normalize_or_zero();
@@ -359,31 +595,63 @@ impl Batch {
             return;
         }
         let (u, v) = n.any_orthonormal_pair();
-        let mut d = u;
         let (i, o) = ((r - w * 0.5).max(0.), r + w * 0.5);
-        for k in 1..=36 {
-            let q = self.circle[k];
+        let base = self.pages.base(self.v.len(), self.indices.len(), 74);
+        self.v.reserve(74);
+        self.indices.reserve(216);
+        for (k, q) in self.circle.iter().enumerate() {
             let x = u * q.x + v * q.y;
-            self.quad(p + d * i, p + d * o, p + x * o, p + x * i, c);
-            d = x;
+            self.v
+                .extend([vx(p + x * i, Vec3::ZERO, c), vx(p + x * o, Vec3::ZERO, c)]);
+            if k > 0 {
+                let a = base + 2 * k as u16 - 2;
+                self.indices.extend([a, a + 1, a + 3]);
+                if i > 0. {
+                    self.indices.extend([a, a + 3, a + 2]);
+                }
+            }
         }
     }
     pub fn glow(&mut self, p: Vec3, r: f32, c: u32, intensity: f32) {
-        if intensity < 0.003 || r <= 0. {
+        let alpha = (intensity * 255.) as u8;
+        if alpha == 0 || r <= 0. {
             return;
         }
-        let fw = (self.at - self.eye).normalize_or_zero();
-        let x = fw.cross(Vec3::Y).normalize_or_zero() * r;
-        let y = x.cross(fw);
-        let [a, b, c, d] = [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)].map(|(u, v)| {
-            let mut vert = vx(p + x * u + y * v, vec3(u, v, -2.), c);
-            vert.col[3] = (intensity * 255.) as u8;
+        // Beyond this radius the strongest possible contribution is less
+        // than half of one 8-bit color step. Keep the original UV falloff.
+        let extent = 1. - (0.33 / alpha as f32).sqrt();
+        let x = self.right * r;
+        let y = self.up * r;
+        let vertex = |[u, v]: [f32; 2]| {
+            let (u, v) = (u * extent, v * extent);
+            let mut vert = vx(p + x * u + y * v, vec3(u, v, 0.), c);
+            vert.col[3] = alpha;
             vert
-        });
-        self.additive.extend([a, b, c, a, c, d]);
+        };
+        if r * r > 0.004 * (p - self.eye).length_squared() {
+            // Circumscribe large halos with an octagon; small sparks keep
+            // the two-triangle path to avoid inflating the vertex stream.
+            let k = std::f32::consts::SQRT_2 - 1.;
+            let [a, b, c, d, e, f, g, h] = [
+                [-k, -1.],
+                [k, -1.],
+                [1., -k],
+                [1., k],
+                [k, 1.],
+                [-k, 1.],
+                [-1., k],
+                [-1., -k],
+            ]
+            .map(vertex);
+            self.additive
+                .extend([a, b, c, a, c, d, a, d, e, a, e, f, a, f, g, a, g, h]);
+        } else {
+            let [a, b, c, d] = [[-1., -1.], [1., -1.], [1., 1.], [-1., 1.]].map(vertex);
+            self.additive.extend([a, b, c, a, c, d]);
+        }
     }
     pub fn triangles(&self) -> usize {
-        (self.v.len() + self.additive.len()) / 3
+        (self.indices.len() + self.additive.len()) / 3
     }
     // raylib's cached FBO dimensions can outlive a browser resize. The UI
     // knows the live display size and the exact size of an artwork target.
@@ -422,7 +690,8 @@ impl Batch {
             };
             r::rlDisableBackfaceCulling();
             r::rlEnableDepthTest();
-            let (shader, mvp, eye_loc) = if self.clock.is_some() {
+            let menu = self.clock.is_some();
+            let (shader, mvp, eye_loc) = if menu {
                 (self.solar, self.solar_mvp, self.solar_eye)
             } else {
                 (self.shader, self.mvp, self.view)
@@ -443,19 +712,39 @@ impl Batch {
                 r::rlShaderUniformDataType::RL_SHADER_UNIFORM_VEC3 as i32,
                 1,
             );
-            self.buffers[self.frame % 4].bind(&self.v);
-            r::rlDrawVertexArray(0, solid as i32);
+            self.buffers[self.frame % 4].bind(&self.v, &self.indices);
+            if !self.indices.is_empty() {
+                r::rlDisableColorBlend();
+                self.pages
+                    .draw(self.buffers[self.frame % 4], self.indices.len());
+                r::rlEnableColorBlend();
+            }
             if solid < self.v.len() {
                 r::rlDisableDepthMask();
                 r::rlSetBlendMode(1);
-                r::rlEnableShader(shader);
+                r::rlEnableShader(self.halo);
+                r::rlSetUniformMatrix(self.halo_mvp, matrix);
+                let power: f32 = if menu { 0.45 } else { 0.8 };
+                r::rlSetUniform(
+                    self.halo_power,
+                    (&power as *const f32).cast(),
+                    r::rlShaderUniformDataType::RL_SHADER_UNIFORM_FLOAT as i32,
+                    1,
+                );
                 let vao = self.buffers[self.frame % 4].vao;
                 if vao != 0 {
                     r::rlEnableVertexArray(vao);
+                } else {
+                    // GLES 2 may not offer vertex array objects. The blend
+                    // change can flush rlgl's own attributes over ours.
+                    self.buffers[self.frame % 4].layout(0);
                 }
                 r::rlDrawVertexArray(solid as i32, (self.v.len() - solid) as i32);
                 r::rlSetBlendMode(0);
                 r::rlEnableDepthMask();
+            }
+            if self.buffers[self.frame % 4].vao == 0 {
+                r::rlDisableVertexBufferElement();
             }
             r::rlDisableVertexArray();
             r::rlDisableVertexBuffer();
@@ -465,6 +754,8 @@ impl Batch {
         }
         self.frame += 1;
         self.v.clear();
+        self.indices.clear();
+        self.pages.0.clear();
     }
 }
 impl Drop for Batch {
@@ -474,12 +765,61 @@ impl Drop for Batch {
                 if x.vao != 0 {
                     r::rlUnloadVertexArray(x.vao);
                 }
+                if x.ebo != 0 {
+                    r::rlUnloadVertexBuffer(x.ebo);
+                }
                 if x.vbo != 0 {
                     r::rlUnloadVertexBuffer(x.vbo);
                 }
             }
             r::rlUnloadShaderProgram(self.shader);
             r::rlUnloadShaderProgram(self.solar);
+            r::rlUnloadShaderProgram(self.halo);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_splits_keep_geometry_whole_and_avoid_restart_indices() {
+        let mut pages = Pages::default();
+        let mut count = 0;
+        let mut elements = 0;
+        for n in [65_531, 4, 1_035, 65_534, 88, 4] {
+            let base = pages.base(count, elements, n);
+            assert!((base as usize + n) <= u16::MAX as usize);
+            assert_eq!(pages.0.last().map_or(0, |p| p.0) + base as usize, count);
+            count += n;
+            elements += n * 3;
+        }
+        assert_eq!(
+            pages.0,
+            [(65_535, 196_605), (66_570, 199_710), (132_104, 396_312)]
+        );
+    }
+
+    #[test]
+    fn sphere_culling_keeps_the_front_surface_and_both_poles() {
+        for (cols, rows, planet) in [(10, 7, false), (24, 12, true), (44, 22, true)] {
+            let sphere = Sphere::new(cols, rows);
+            let mut faces = vec![];
+            sphere.indices(&mut faces, 0, Vec3::ZERO, planet);
+            assert_eq!(faces.len(), cols * (rows - 1) * 6);
+            for direction in [Vec3::X, -Vec3::Y, Vec3::Z, vec3(1., 2., -3.).normalize()] {
+                faces.clear();
+                let base = u16::MAX - sphere.vertices.len() as u16;
+                sphere.indices(&mut faces, base, direction * 6., planet);
+                assert!(!faces.is_empty());
+                assert!(faces.len() < cols * rows * 4);
+                for tri in faces.as_chunks::<3>().0 {
+                    let [a, b, c] = tri.map(|i| sphere.vertices[(i - base) as usize]);
+                    assert!((b - a).cross(c - a).dot(direction).abs() > 1e-9);
+                    assert!(direction.dot((a + b + c) / 3.) > 0.);
+                }
+            }
         }
     }
 }

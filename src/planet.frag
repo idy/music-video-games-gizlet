@@ -2,7 +2,7 @@
 varying vec4 paint;
 varying vec3 n;
 varying vec3 view;
-uniform float age;
+varying vec4 surface;
 float stellar_noise(vec3 p) {
     vec3 i=floor(p),f=fract(p);
     f=f*f*(3.0-2.0*f);
@@ -18,21 +18,14 @@ float cloud(vec3 p){
     return .57*stellar_noise(p)+.29*stellar_noise(p.yzx*2.08+6.1)+.14*stellar_noise(p.zxy*4.4-1.1);
 }
 void main(){
-    if(n.z < -1.5){
-        float r=max(0.0,1.0-length(n.xy));
-        PIXEL=vec4(paint.rgb,paint.a*r*r*(1.0+0.45*r*r));
-    }else if(paint.a<0.93){
+    if(paint.a<0.93){
         vec3 N=normalize(n);
         vec3 V=normalize(view);
         float key=floor(paint.a*255.0+0.5);
         float kind=mod(key,5.);
-        float turn=key*1.7+age*.106;
-        float tilt=sin(key*2.)*.46;
-        vec3 p=N;
-        p.xy=mat2(cos(tilt),sin(tilt),-sin(tilt),cos(tilt))*p.xy;
-        p.xz=mat2(cos(turn),sin(turn),-sin(turn),cos(turn))*p.xz;
+        vec3 p=normalize(surface.xyz);
         float h=cloud(p*3.1+mod(key,12.));
-        float d=cloud(p*8.1+vec3(h*1.5,age*.014,1.5));
+        float d=cloud(p*8.1+vec3(h*1.5,surface.w,1.5));
         float bands=(.5+.5*sin((p.y+.094*h+.025*d)*31.+key));
         vec3 base=paint.rgb;
         vec3 dawn=mix(vec3(.08,.04,.29),base,.16);
