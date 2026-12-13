@@ -1,0 +1,25 @@
+[package]
+name = "pulse-parade"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.88"
+publish = false
+
+[features]
+gizlet-os = ["raylib-sys/nobuild", "gizlet-device-input/evdev"]
+
+[dependencies]
+raylib-sys = "=6.0.0"
+gizlet-device-input = { git = "https://github.com/gizlet/device-input", tag = "v2.0.0", features = ["raylib"] }
+glam = "0.29.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+opus-pure = "=0.2.5"
+
+[profile.release]
+lto = "thin"
+strip = true
+
+[profile.dev.package.opus-pure]
+opt-level = 3

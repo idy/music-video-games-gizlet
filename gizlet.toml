@@ -1,0 +1,69 @@
+id = "io.github.idy.pulse-parade"
+version = "0.1.0"
+name = "Pulse Parade"
+kind = "app"
+category = "game"
+platform = "native"
+description = "Transform on the beat, surf a spectrum of light and lead a penguin dance crew in three offline 3D music games."
+subcategories = ["arcade", "casual", "action"]
+color = "#2453BB"
+license = "MIT"
+runtime = 1
+icon = "store/icon.png"
+cover = "store/cover.png"
+screenshots = ["store/matter.png", "store/spectrum.png", "store/penguin.png"]
+
+[about]
+en = "store/about.en.md"
+zh-CN = "store/about.zh-CN.md"
+
+[names]
+zh-CN = "音乐宇宙"
+
+[descriptions]
+zh-CN = "踩着鼓点变身闯关，沿着光谱隧道冲浪，再带领企鹅跳一支舞。三首英文歌，三款离线 3D 音游。"
+
+[[packages]]
+target = "aarch64-unknown-linux-gnu"
+tier = "lite"
+entry = "bin/pulse-parade"
+
+[[packages]]
+target = "wasm32-unknown-emscripten"
+tier = "full"
+entry = "index.html"
+
+[[controls]]
+button = "dpad"
+action = "Select, transform, steer or flap"
+actions = { zh-CN = "选择、变身、转向或拍翅" }
+
+[[controls]]
+button = "a"
+action = "Confirm, perform or clap"
+actions = { zh-CN = "确认、行动或拍手" }
+
+[[controls]]
+button = "b"
+action = "Back"
+actions = { zh-CN = "返回" }
+
+[[controls]]
+button = "start"
+action = "Pause or resume"
+actions = { zh-CN = "暂停或继续" }
+
+[[controls]]
+button = "select"
+action = "Change language"
+actions = { zh-CN = "切换语言" }
+
+[[controls]]
+button = "l1"
+action = "Left foot"
+actions = { zh-CN = "左脚" }
+
+[[controls]]
+button = "r1"
+action = "Right foot"
+actions = { zh-CN = "右脚" }
