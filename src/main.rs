@@ -42,6 +42,8 @@ unsafe extern "C" {
         preview_track: i32,
         paused: i32,
         preview_time: f32,
+        choice: usize,
+        offset: i32,
     );
 }
 fn viewport() -> (i32, i32) {
@@ -305,6 +307,8 @@ fn main() {
                         app.audio.auditioning().map_or(-1, |(i, _)| i as i32),
                         app.audio.preview_paused() as i32,
                         app.preview_time(),
+                        app.choice,
+                        app.save.offset,
                     );
                 }
                 unsafe {

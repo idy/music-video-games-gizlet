@@ -2,9 +2,10 @@ addToLibrary({
   pulse_audio_ready(zh) { return globalThis.pulseAudioReady(zh) ? 1 : 0; },
   pulse_zh() { return navigator.language.startsWith("zh") ? 1 : 0; },
   pulse_active() { return globalThis.gizletInput.active() ? 1 : 0; },
-  pulse_state(name, time, score, cursor, system, album, preview, previewTrack, previewPaused, previewTime) {
+  pulse_state(name, time, score, cursor, system, album, preview, previewTrack, previewPaused, previewTime, choice, offset) {
     const game = Module.canvas;
     game.dataset.system=String(system); game.dataset.album=String(album); game.dataset.preview=String(!!preview);
+    game.dataset.choice = String(choice); game.dataset.offset = String(offset);
     game.dataset.previewTrack = String(previewTrack);
     if (previewTrack < 0 && game.dataset.screen === "Home") globalThis.pulseHideGate();
     game.dataset.previewPaused = String(!!previewPaused); game.dataset.previewTime = String(previewTime);

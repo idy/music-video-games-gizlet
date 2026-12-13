@@ -109,6 +109,7 @@ async function play(browser, origin, hosted) {
         (!preview ? Number(d.previewTrack) === -1 : (Number(d.previewTrack) === album && Number(d.previewTime) >= seconds));
     }, [system, album, preview, paused, seconds]);
   const state = () => canvas.evaluate(c => ({
+    choice: Number(c.dataset.choice), offset: Number(c.dataset.offset),
     screen: c.dataset.screen, paused: c.dataset.paused, time: Number(c.dataset.time),
     score: Number(c.dataset.score), cursor: Number(c.dataset.cursor),
     system: Number(c.dataset.system), album: Number(c.dataset.album), preview: c.dataset.preview,
@@ -138,15 +139,16 @@ async function play(browser, origin, hosted) {
     assert((await state()).previewTime >= pausedAt, "Resuming restarted the song");
     await listen(system, album, pausedAt + 0.12);
   };
-  // Let the SDK deliver a direction before confirming an unlabelled menu row.
-  const move = async direction => {
-    await key(direction);
-    await frame().evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  // The host, game and compositor can tick at different rates. Wait for the
+  // actual highlighted row or calibration value before sending confirmation.
+  const move = async (direction, attribute, value) => {
+    await page.keyboard.press(direction);
+    await view.locator(`#canvas[data-${attribute}="${value}"]`).waitFor();
   };
   const exitSong = async () => {
     await key("KeyP");
     await screen("Pause");
-    await move("ArrowUp");
+    await move("ArrowUp", "choice", 2);
     await key("Space");
     await screen("Home");
   };
@@ -204,7 +206,7 @@ async function play(browser, origin, hosted) {
     await key(y);
     await screen("Settings");
     assert.equal((await state()).preview, "false", "Audition continued in settings");
-    await move("ArrowRight");
+    await move("ArrowRight", "offset", 10);
     await key("KeyJ");
     await screen("Home");
     await saved({ zh: true, offset: 10 });
