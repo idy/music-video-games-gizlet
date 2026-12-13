@@ -20,6 +20,25 @@
 | ![A glider flying through the light tunnel](store/spectrum.png) | ![Penguins dancing on the ice](store/penguin.png) |
 | Tap **Left / Right** to change lanes or hold to steer. Collect stars and aim for the gaps in the gates. | Step with **L1 / R1**, flap with **Left** and clap with **A**. Land paired notes together and keep hitting cues to grow your dance crew. |
 
+## Try the controls before a run
+
+Press **A** on a song to open its guide. In Rhythm Battle and Penguin Party, press **X** to rehearse with the selected recording. Use **L1, Left, A, R1** to try the instruments or dance moves. Both buttons of a chord light at once. Press **Start** for a scored run from the beginning or **X** to end practice. In Spectrum Slide the guide lets you bank left and right with the D-pad. Practice never updates a record or consumes a note from the next run.
+
+## Four bodies, four moves
+
+![Live Matter Run guide and interactive form preview](store/forms.png)
+
+On the Matter Run guide, tap a direction to try the four 3D forms. The guide cycles until you choose one. Press **A** to start a run as water. In play the left indicator shows your current body and the right shows the next gate. Press **A** on the beat to act.
+
+| Direction | Form | Action |
+| --- | --- | --- |
+| Left | Ice block | Lunge into an ice wall to break it |
+| Down | Water droplet | Flatten into a stream under the pipe |
+| Up | Vapor cloud | Leap over the hurdle on two jets of steam |
+| Right | Plasma orb | Discharge through the electric hoop |
+
+Run solo with any of the 147 songs. In the Lanterns story a golden companion joins you at the beginning and the end. The same four shapes face the camera for the guide and turn down the course for play.
+
 ## Choose a song
 
 1. On **Home**, press **Left / Right** or **L1 / R1** to pick a planet. Press **A** to open **Songs**. Each planet remembers its last selection.

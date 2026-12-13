@@ -10,19 +10,21 @@ const JOINT: u32 = 0x141633;
 struct Mount {
     origin: Vec3,
     turn: Quat,
+    scale: f32,
 }
 impl Mount {
     fn at(self, p: Vec3) -> Vec3 {
-        self.origin + self.turn * p
+        self.origin + self.turn * p * self.scale
     }
     fn on(self, p: Vec3, q: Quat) -> Self {
         Self {
             origin: self.at(p),
             turn: self.turn * q,
+            scale: self.scale,
         }
     }
     fn rod(self, b: &mut Batch, p: Vec3, q: Vec3, r: f32, c: u32) {
-        b.rod(self.at(p), self.at(q), r, c);
+        b.rod(self.at(p), self.at(q), r * self.scale, c);
     }
     // Loft a shell around the local Y axis. Radii and colors are separate
     // at each cross section so the bevels shade smoothly through a turn.
@@ -46,7 +48,7 @@ impl Mount {
     }
     fn panel(self, b: &mut Batch, shape: [Vec3; 4], color: u32, edge: u32) {
         let [a, d, v, e] = shape.map(|p| self.at(p));
-        let crease = (a + v) * 0.5 + self.turn * Vec3::Z * 0.043;
+        let crease = (a + v) * 0.5 + self.turn * Vec3::Z * (0.043 * self.scale);
         b.tri(a, d, crease, color);
         b.gradient([d, v, crease], [Vec3::ZERO; 3], [color, edge, color]);
         b.tri(v, e, crease, edge);
@@ -69,7 +71,7 @@ impl Suit {
             Self {
                 cyan,
                 shell: ENAMEL,
-                armor: 0x366be9,
+                armor: 0x2862d5,
                 light: MINT,
                 accent: BRASS,
                 sign: 1.,
@@ -77,13 +79,48 @@ impl Suit {
         } else {
             Self {
                 cyan,
-                shell: 0xec386d,
-                armor: 0x562775,
-                light: 0xff8466,
+                shell: 0xf1345e,
+                armor: 0x582269,
+                light: 0xff784c,
                 accent: 0xffda69,
                 sign: -1.,
             }
         }
+    }
+
+    // The rival's speaker horns spiral around the outer ear cups.
+    fn horn(&self, b: &mut Batch, h: Mount, side: f32) {
+        const ARC: [(f32, f32); 7] = [
+            (1., 0.),
+            (0.5, 0.866),
+            (-0.5, 0.866),
+            (-1., 0.),
+            (-0.5, -0.866),
+            (0.5, -0.866),
+            (1., 0.),
+        ];
+        let rings = (0..=10).flat_map(|i| {
+            let u = i as f32 * 0.1;
+            let (y, z) = (0.718 + u * 4.42).sin_cos();
+            let normal = vec3(0., y, z);
+            let r = 0.429 - 0.241 * u;
+            let center = vec3(side * (0.479 + u * 0.261), 0.025, -0.134) + normal * r;
+            let paint = match i {
+                0 | 4 => JOINT,
+                1 | 5 => 0xff7732,
+                10 => WHITE,
+                _ => self.accent,
+            };
+            ARC.into_iter().map(move |(x, v)| {
+                let n = Vec3::X * x + normal * v;
+                (
+                    h.at(center + n * (0.148 * (1. - u) + 0.017)),
+                    h.turn * n,
+                    paint,
+                )
+            })
+        });
+        b.grid(7, 11, rings);
     }
 
     fn helmet(&self, b: &mut Batch, h: Mount) {
@@ -154,7 +191,7 @@ impl Suit {
             ] {
                 h.rod(b, ear, ear + Vec3::X * w * s, r, c);
             }
-            b.dot(h.at(ear + Vec3::X * (0.132 * s)), 0.053, light);
+            b.dot(h.at(ear + Vec3::X * (0.132 * s)), 0.053 * h.scale, light);
             h.panel(
                 b,
                 [
@@ -167,54 +204,56 @@ impl Suit {
                 self.armor,
             );
             if self.cyan {
+                // Paired swept head vanes with a bright enamel leading edge.
                 h.panel(
                     b,
                     [
-                        side(0.011, 0.127, 0.578),
-                        side(0.137, 0.261, 0.444),
-                        side(0.127, 0.641, -0.388),
-                        side(0.012, 0.435, -0.48),
+                        side(0.019, 0.094, 0.618),
+                        side(0.148, 0.239, 0.453),
+                        side(0.119, 0.558, -0.526),
+                        side(0.014, 0.466, -0.514),
                     ],
                     self.armor,
-                    light,
+                    self.light,
                 );
                 h.panel(
                     b,
                     [
-                        side(0.41, 0.161, 0.097),
-                        side(0.457, 0.256, 0.019),
-                        side(0.594, 0.313, -0.539),
-                        side(0.502, 0.044, -0.25),
+                        side(0.393, 0.213, 0.029),
+                        side(0.452, 0.344, -0.137),
+                        side(0.594, 0.51, -0.781),
+                        side(0.514, 0.081, -0.442),
                     ],
                     self.shell,
-                    0x79c6ff,
-                );
-            } else {
-                h.panel(
-                    b,
-                    [
-                        side(0.257, 0.217, 0.334),
-                        side(0.484, 0.193, 0.157),
-                        side(0.697, 0.581, -0.067),
-                        side(0.356, 0.423, 0.072),
-                    ],
-                    self.accent,
-                    0xe3433f,
+                    0x47bdfa,
                 );
                 h.panel(
                     b,
                     [
-                        side(0.018, 0.104, 0.554),
-                        side(0.21, 0.32, 0.376),
-                        side(0.298, 0.526, -0.135),
-                        side(0.021, 0.446, 0.065),
+                        side(0.491, 0.137, -0.073),
+                        side(0.495, 0.038, -0.109),
+                        side(0.603, 0.125, -0.774),
+                        side(0.517, 0.193, -0.333),
                     ],
                     self.armor,
-                    JOINT,
+                    self.light,
+                );
+            } else {
+                self.horn(b, h, s);
+                h.panel(
+                    b,
+                    [
+                        side(0.028, 0.073, 0.618),
+                        side(0.247, 0.254, 0.479),
+                        side(0.348, 0.481, -0.168),
+                        side(0.019, 0.451, 0.171),
+                    ],
+                    self.armor,
+                    0xff7329,
                 );
             }
         }
-        b.glow(h.at(vec3(0., -0.103, 0.673)), 0.358, light, 0.39);
+        b.glow(h.at(vec3(0., -0.103, 0.673)), 0.358 * h.scale, light, 0.39);
     }
 
     fn torso(&self, b: &mut Batch, torso: Mount, pulse: f32) {
@@ -266,17 +305,39 @@ impl Suit {
             );
             // Winglets open with the music.
             for k in 0..3 {
-                let y = k as f32 * 0.157;
+                let y = k as f32 * 0.167;
                 let tip = if self.cyan {
-                    1.133 - y * 1.081
+                    1.313 - y * 1.232
                 } else {
-                    0.885 + y * 0.661
+                    0.889 - y * 0.611
                 };
-                let lift = if self.cyan { 0.287 } else { 0.49 };
+                let lift = if self.cyan { 0.24 + y * 0.131 } else { 0.48 };
                 let fin = torso.on(
                     point(0.258, 0.647 - y, -0.261),
-                    Quat::from_rotation_x(-0.141 * pulse),
+                    Quat::from_rotation_x(0.33 * pulse - 0.145),
                 );
+                let peak = point(0.447, lift - y, -tip);
+                if self.cyan {
+                    b.tri(
+                        fin.at(peak),
+                        fin.at(point(0.354, 0.127 - y, -tip * 0.77)),
+                        fin.at(peak + vec3(s * 0.031, -0.071, -0.281 * pulse)),
+                        self.light,
+                    );
+                } else {
+                    // Folded fins resemble a bank of red concert horns.
+                    fin.panel(
+                        b,
+                        [
+                            point(0.071, 0.055, -0.05),
+                            point(0.338, 0.279, -tip * 0.75),
+                            peak,
+                            point(0.451, -0.061, -tip * 0.87),
+                        ],
+                        self.shell,
+                        0xed5a26,
+                    );
+                }
                 fin.panel(
                     b,
                     [
@@ -286,22 +347,17 @@ impl Suit {
                         point(0.118, -0.104, -0.456),
                     ],
                     if k == 0 { self.shell } else { self.armor },
-                    self.light,
+                    if self.cyan { self.light } else { BRASS },
                 );
             }
         }
-        let socket = torso.at(vec3(0., 0.508, 0.384));
-        b.rod(socket, socket + torso.turn * Vec3::Z * 0.065, 0.177, JOINT);
-        b.rod(
-            socket,
-            socket + torso.turn * Vec3::Z * 0.075,
-            0.122,
-            self.light,
-        );
-        b.dot(socket + torso.turn * Vec3::Z * 0.103, 0.07, WHITE);
+        let socket = torso.on(vec3(0., 0.508, 0.384), Quat::IDENTITY);
+        socket.rod(b, Vec3::ZERO, Vec3::Z * 0.065, 0.177, JOINT);
+        socket.rod(b, Vec3::ZERO, Vec3::Z * 0.075, 0.122, self.light);
+        b.dot(socket.at(Vec3::Z * 0.103), 0.07 * torso.scale, WHITE);
         b.glow(
-            socket + torso.turn * Vec3::Z * 0.144,
-            0.32,
+            socket.at(Vec3::Z * 0.144),
+            0.32 * torso.scale,
             self.light,
             0.36 + pulse * 0.29,
         );
@@ -310,7 +366,8 @@ impl Suit {
     fn legs(&self, b: &mut Batch, body: Mount, hip: Vec3) {
         for s in [-1., 1.] {
             let side = s * self.sign;
-            let ankle = vec3(0.449 * s, 0.237, 0.296 * side);
+            let spread = if self.cyan { 0.418 } else { 0.54 };
+            let ankle = vec3(spread * s, 0.237, 0.317 * side);
             let start = hip + vec3(0.191 * s, 0., 0.);
             let d = ankle - start;
             let outward = vec3(0.266 * s, 0., 1.);
@@ -348,8 +405,16 @@ impl Suit {
                     (0.126, 0., 0., self.shell),
                 ],
             );
-            b.dot(body.at(knee + Vec3::Z * 0.135), 0.135, self.armor);
-            b.dot(body.at(knee + Vec3::Z * 0.239), 0.054, self.light);
+            b.dot(
+                body.at(knee + Vec3::Z * 0.135),
+                0.135 * body.scale,
+                self.armor,
+            );
+            b.dot(
+                body.at(knee + Vec3::Z * 0.239),
+                0.054 * body.scale,
+                self.light,
+            );
             for z in [0.161, 0.232] {
                 boot.rod(
                     b,
@@ -361,46 +426,56 @@ impl Suit {
             }
             b.glow(
                 body.at(ankle + vec3(0., -0.172, 0.303)),
-                0.252,
+                0.252 * body.scale,
                 self.light,
                 0.627,
             );
         }
     }
 
-    fn arm(
-        &self,
-        b: &mut Batch,
-        torso: Mount,
-        s: f32,
-        drive: f32,
-        wind: f32,
-        victory: f32,
-    ) -> Vec3 {
+    fn arm(&self, b: &mut Batch, torso: Mount, s: f32, drum: Drum) -> Vec3 {
+        let Drum {
+            drive,
+            wind,
+            victory,
+            direction,
+        } = drum;
+        let size = torso.scale;
         let side = s * self.sign;
         let shoulder = torso.on(
             vec3(0.509 * s, 0.639, -0.015),
             Quat::from_rotation_z(-0.179 * s),
         );
         let start = shoulder.origin;
-        let direction = vec3(self.sign, 0.129, 0.19).normalize();
+
+        let guard = if self.cyan {
+            0.571 + 0.223 * side
+        } else {
+            0.514 - 0.121 * side
+        };
         let pose = torso.at(vec3(
-            0.592 * s,
-            0.543 + 0.187 * side + 0.166 * wind,
-            0.584 + 0.196 * side - 0.178 * wind,
+            (0.611 + 0.105 * wind) * s,
+            guard + 0.194 * wind,
+            0.637 + 0.117 * side - 0.311 * wind,
         ));
         let fist = pose
-            .lerp(start + direction * 1.102 + Vec3::Z * (-0.089 * side), drive)
-            .lerp(start + vec3(0.287 * s, 0.886, 0.33), victory);
+            .lerp(
+                start + (direction * 1.102 + Vec3::Z * (-0.065 * side)) * size,
+                drive,
+            )
+            .lerp(start + vec3(0.287 * s, 0.886, 0.33) * size, victory);
         let axis = fist - start;
         let outward = torso.turn * vec3(s * 0.635, -1., 0.);
         let hint = outward - axis * outward.dot(axis) / axis.length_squared();
         let elbow = start
             + axis * 0.5
-            + hint.normalize() * (0.313 - 0.25 * axis.length_squared()).max(0.008).sqrt();
-        b.rod(start, elbow, 0.143, JOINT);
-        b.rod(elbow, fist, 0.19, self.armor);
-        b.dot(elbow, 0.17, self.accent);
+            + hint.normalize_or_zero()
+                * (0.313 * size * size - 0.25 * axis.length_squared())
+                    .max(0.008 * size * size)
+                    .sqrt();
+        b.rod(start, elbow, 0.143 * size, JOINT);
+        b.rod(elbow, fist, 0.19 * size, self.armor);
+        b.dot(elbow, 0.17 * size, self.accent);
         shoulder.shell::<9>(
             b,
             &[
@@ -412,12 +487,25 @@ impl Suit {
                 (0.176, 0., 0., self.shell),
             ],
         );
+        if !self.cyan {
+            shoulder.shell::<8>(
+                b,
+                &[
+                    (-0.136, 0.31, 0.299, BRASS),
+                    (-0.082, 0.375, 0.314, self.armor),
+                    (0.128, 0.301, 0.355, self.shell),
+                    (0.247, 0.183, 0.146, self.accent),
+                    (0.253, 0., 0., JOINT),
+                ],
+            );
+        }
         let normal =
             (direction + Vec3::Y * (0.187 + victory * 1.62) + Vec3::Z * (0.412 - drive * 0.304))
                 .normalize();
         let gauntlet = Mount {
             origin: fist,
             turn: Quat::from_rotation_arc(Vec3::Y, normal),
+            scale: size,
         };
         gauntlet.shell::<10>(
             b,
@@ -434,13 +522,19 @@ impl Suit {
                 (0.236, 0., 0., self.light),
             ],
         );
-        let tip = fist + normal * 0.247;
-        b.ring(fist + normal * 0.206, normal, 0.223, 0.024, self.accent);
-        b.rod(fist + normal * 0.22, tip, 0.168, JOINT);
-        b.rod(tip, tip + normal * 0.01, 0.111, self.light);
+        let tip = fist + normal * (0.247 * size);
+        b.ring(
+            fist + normal * (0.206 * size),
+            normal,
+            0.223 * size,
+            0.024 * size,
+            self.accent,
+        );
+        b.rod(fist + normal * (0.22 * size), tip, 0.168 * size, JOINT);
+        b.rod(tip, tip + normal * (0.01 * size), 0.111 * size, self.light);
         b.glow(
-            tip + normal * 0.031,
-            0.381,
+            tip + normal * (0.031 * size),
+            0.381 * size,
             self.light,
             0.314 + drive * 0.57,
         );
@@ -448,76 +542,197 @@ impl Suit {
     }
 }
 
+struct Drum {
+    drive: f32,
+    wind: f32,
+    victory: f32,
+    direction: Vec3,
+}
+
+/// In the guide the player faces the camera, so the two left-hand keys
+/// drive the arm on the viewer's left. The outer keys hit a higher drum.
+pub fn preview(b: &mut Batch, center: Vec3, size: f32, time: f32, lane: usize, power: f32) {
+    let scale = size * 0.719;
+    let stroke = sat(power);
+    let left = if lane < 2 { -1. } else { 1. };
+    let high = matches!(lane, 0 | 3);
+    let suit = Suit::new(true);
+    let body = Mount {
+        origin: center - Vec3::Y * (1.36 * scale),
+        turn: Quat::from_rotation_y(-0.13),
+        scale,
+    };
+    let bob = (time * 4.672).sin();
+    let hip = vec3(0.039 * bob, 1. + 0.043 * bob - 0.074 * stroke, 0.);
+    let torso = body.on(
+        hip,
+        Quat::from_rotation_x(0.071 + 0.187 * stroke)
+            * Quat::from_rotation_y(-left * stroke * 0.263),
+    );
+    suit.legs(b, body, hip);
+    suit.torso(b, torso, stroke);
+    suit.helmet(
+        b,
+        torso.on(
+            vec3(0., 1.153, 0.071),
+            Quat::from_rotation_y(0.127 + left * stroke * 0.49)
+                * Quat::from_rotation_x(0.075 * bob),
+        ),
+    );
+    for side in [-1., 1.] {
+        let drive = if side == left { stroke } else { 0. };
+        let dir = vec3(
+            side * if high { 0.462 } else { 0.061 },
+            if high { 0.167 } else { -0.407 },
+            0.926,
+        )
+        .normalize();
+        let tip = suit.arm(
+            b,
+            torso,
+            side,
+            Drum {
+                drive,
+                wind: 0.49 + 0.31 * bob * side,
+                victory: 0.,
+                direction: dir,
+            },
+        );
+        if drive > 0. {
+            let color = NOTE[lane];
+            b.ring(
+                tip,
+                dir,
+                scale * (0.724 - 0.353 * drive),
+                scale * drive * 0.053,
+                color,
+            );
+            b.glow(tip + dir * scale * 0.073, scale * 0.86, color, drive * 0.74);
+        }
+    }
+}
+
 pub(super) fn draw(b: &mut Batch, player: bool, g: &Game, f: &Frame, run: &Run, target: Vec3) {
-    let shell = Suit::new(player);
+    let suit = Suit::new(player);
     let strike = if player { g.player } else { g.rival };
+    let gesture = g.gestures[usize::from(!player)];
     let win = player == g.won(run);
     let finale = g.finale(f);
     let victory = if win { finale } else { 0. };
+    let age = f.t - strike.time;
     let hit = strike.power(f.t);
-    let stun = strike.hurt(f.t) + if win { 0. } else { finale * 0.66 };
+    let stun = strike.hurt(f.t) + if win { 0. } else { finale * 0.77 };
     let beat = f.beat * PI;
-    let wind = (0.5 - 0.5 * (f.beat * TAU + 1.239).cos()) * (1. - hit);
-    let s = shell.sign;
-    let yaw = s * (0.839 + 0.06 * beat.sin() + 0.078 * hit);
-    let body = Mount {
-        origin: vec3(-3.758 * s, 0.009, 0.),
-        turn: Quat::from_rotation_y(yaw),
+    let s = suit.sign;
+    let surge = gesture.bloom(f.t);
+    let prep = g.windup(player, f);
+    let orbit = (beat + s * 0.52).sin();
+    let pulse = 0.5 - 0.5 * (f.beat * TAU + 1.277 * s).cos();
+    let pull = (prep + 0.381 * pulse).min(1.) * (1. - hit);
+    let attack = hit * (0.25 + 0.75 * ease(age / 0.054));
+    let dual = strike.keys.count_ones() == 2;
+    let hand = if dual {
+        0.
+    } else if strike.keys & 3 != 0 {
+        1.
+    } else {
+        -1.
     };
+    let yaw = s * (if player { 0.803 } else { 0.977 } + 0.116 * orbit + 0.117 * attack);
+    let bounce = if player {
+        (0.159 * attack + 0.094 * surge + 0.114 * victory) * ease(age / 0.072)
+    } else {
+        0.
+    };
+    let body = Mount {
+        origin: vec3(-3.758 * s, 0.009 + bounce, 0.),
+        turn: Quat::from_rotation_y(yaw),
+        scale: 1.,
+    };
+    let crouch = if player { 0.061 } else { 0.17 };
     let hip = vec3(
-        0.048 * beat.cos(),
-        1.006 - 0.121 * f.pulse - 0.153 * stun + victory * 0.116,
-        0.166 * hit,
+        0.071 * orbit,
+        1.042 - crouch * pull - 0.128 * f.pulse - 0.187 * stun - 0.066 * attack,
+        0.193 * attack - 0.146 * pull - 0.114 * stun,
     );
     let torso = body.on(
         hip,
-        Quat::from_rotation_x(0.047 + hit * 0.241 - stun * 0.284 - wind * 0.052)
-            * Quat::from_rotation_y(s * 0.126 * beat.sin())
-            * Quat::from_rotation_z(0.067 * beat.cos()),
+        Quat::from_rotation_x(0.098 + 0.291 * attack - 0.446 * stun - 0.103 * pull)
+            * Quat::from_rotation_y(s * (0.128 * orbit + 0.153 * attack * hand))
+            * Quat::from_rotation_z(0.106 * beat.cos() - 0.185 * s * stun),
     );
-    shell.legs(b, body, hip);
-    shell.torso(b, torso, f.pulse);
+    suit.legs(b, body, hip);
+    suit.torso(b, torso, (attack + 0.675 * surge + 0.48 * pulse).min(1.3));
     let head = torso.on(
-        vec3(0., 1.159, 0.064),
-        Quat::from_rotation_y(s * 0.146)
-            * Quat::from_rotation_x(-0.062 + f.pulse * 0.113 + stun * 0.276 - victory * 0.32),
+        vec3(0., 1.163, 0.068),
+        Quat::from_rotation_y(s * 0.163 - s * 0.189 * attack * hand)
+            * Quat::from_rotation_x(
+                -0.062 + f.pulse * 0.113 - 0.101 * attack + stun * 0.823 - victory * 0.274,
+            ),
     );
-    shell.helmet(b, head);
-    for side in [1., -1.] {
-        let mask = if side > 0. { 0b0011 } else { 0b1100 };
-        let active = strike.keys & mask != 0;
-        let drive = if active { hit } else { 0. };
-        let origin = shell.arm(
-            b,
-            torso,
-            side * s,
+    suit.helmet(b, head);
+    if stun > 0.01 {
+        // A missed stroke visibly collapses the guard.
+        for j in 0..3 {
+            let p = head.at(vec3(
+                -s * (0.497 + j as f32 * 0.173),
+                0.112 - j as f32 * 0.303,
+                -0.23,
+            ));
+            let offset = vec3(-s * 0.432, 0.153, 0.) * stun;
+            b.tri(
+                p + Vec3::Y * 0.053 * stun,
+                p - Vec3::Y * 0.053 * stun,
+                p + offset,
+                0xff8353,
+            );
+        }
+    }
+    for (i, &arm) in gesture.hands.iter().enumerate() {
+        let side = if i == 0 { 1. } else { -1. };
+        let age = f.t - arm.time;
+        let power = arm.power(f.t);
+        let drive = power * (0.37 + 0.63 * ease(age / if player { 0.051 } else { 0.074 }));
+        let high = arm.keys & 0b1001 != 0;
+        let slope = if high { 0.187 } else { -0.074 };
+        let direction = vec3(s, slope + side * 0.213 - stun * 0.607, 0.091).normalize();
+        let pose = Drum {
             drive,
-            wind,
-            if side < 0. { victory } else { 0. },
-        );
+            wind: pull + 0.145 * side * orbit - stun * 0.91,
+            direction,
+            victory: if side < 0. {
+                victory
+            } else if player {
+                0.438 * victory
+            } else {
+                0.
+            },
+        };
+        let start = suit.arm(b, torso, side * s, pose);
         if drive > 0. {
             blast(
                 b,
-                origin,
+                start,
                 target,
-                f.t - strike.time,
-                drive,
+                age,
+                power,
                 side,
-                shell.light,
+                mix(suit.light, GOLD, surge * 0.48),
             );
         }
     }
 }
 
 fn blast(b: &mut Batch, origin: Vec3, target: Vec3, age: f32, power: f32, side: f32, color: u32) {
-    let cap = ease(age / 0.124);
-    let tail = ease((age - 0.082) / 0.206);
+    let cap = 0.18 + 0.82 * ease(age / 0.098);
+    let tail = ease((age - 0.124) / 0.182);
     let normal = (target - origin).normalize();
     let mut last = origin;
     for i in 0..=14 {
         let u = tail + (cap - tail) * i as f32 / 14.;
         let arc = (u * PI).sin();
-        let p = origin.lerp(target, u) + vec3(0., arc * side * 0.363, arc * 0.539);
+        let wave = (u * 10.37 - age * 19.143).sin();
+        let p = origin.lerp(target, u) + vec3(0., arc * (side * 0.428 + wave * 0.094), arc * 0.562);
         if i > 0 {
             let w = Vec3::Y * (0.084 + 0.059 * arc) * power;
             b.quad(last - w, p - w, p + w, last + w, color);

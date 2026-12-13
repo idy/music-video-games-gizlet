@@ -272,7 +272,7 @@ impl Game {
     }
 }
 
-pub use cast::mascot;
+pub use cast::{mascot, preview};
 
 #[cfg(test)]
 mod tests {

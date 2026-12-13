@@ -26,6 +26,21 @@ fn site(lane: f32, u: f32) -> PadSite {
     }
 }
 
+// Push the key and its glyph together. The beat line stays fixed.
+fn receptor(lane: usize, strike: Strike, t: f32) -> PadSite {
+    let mut key = site(lane as f32, 1.);
+    let age = t - strike.time;
+    if (0.0..0.234).contains(&age) {
+        if strike.grade == Grade::Miss {
+            key.x += 4.1 * (age * 88.).sin() * strike.hurt(t);
+        } else {
+            let u = age / 0.234;
+            key.y += 5.8 * (u * 4.81).cos() * (1. - u);
+        }
+    }
+    key
+}
+
 fn pending<'a>(g: &'a Game, f: &'a Frame) -> impl Iterator<Item = (Note, PadSite)> + 'a {
     f.song
         .notes
@@ -127,8 +142,29 @@ fn deck(b: &mut Batch, g: &Game, f: &Frame, lens: &Lens) {
             );
         }
         if power > 0. {
-            let n = site(row, 0.771);
-            b.glow(lens.at(n.x, n.y, 4.25), 0.556, color, power * 0.395);
+            // Return a wave along the rails behind the incoming notes.
+            let u = ease((f.t - press.time) / 0.287);
+            let y = 1. - 0.968 * u;
+            for side in [-1., 1.] {
+                let outer = row + side * 0.464;
+                strip(
+                    b,
+                    outer,
+                    outer - side * 0.052,
+                    y,
+                    (y + 0.164).min(1.024),
+                    0.054,
+                    WHITE,
+                );
+                let a = pt(outer, y, 0.061);
+                let c = pt(outer - side * 0.246, (y + 0.17).min(1.034), 0.061);
+                b.gradient(
+                    [a, pt(outer, y + 0.164, 0.061), c],
+                    [Vec3::ZERO; 3],
+                    [WHITE, color, edge],
+                );
+                b.glow(a, 0.219, color, 0.583 * power);
+            }
         }
     }
     strip(b, -0.546, 3.546, 0.992, 1.016, 0.044, WHITE);
@@ -234,32 +270,42 @@ pub(super) fn draw(b: &mut Batch, g: &Game, f: &Frame, lens: &Lens) {
         b.glow(p(-4., 0.), 0.142, col, 0.61 + f.pulse * 0.32);
     }
     for (i, &color) in NOTE.iter().enumerate() {
-        let p = site(i as f32, 1.);
         let strike = g.presses[i];
+        let p = receptor(i, strike, f.t);
         let a = sat((f.t - strike.time) / 0.375);
         let miss = strike.grade == Grade::Miss;
         let shade = if miss && a < 0.75 { 0xff355c } else { color };
         tile(b, lens, p, shade, false, strike.power(f.t));
-        if a < 1. && !miss {
-            for j in 0..12 {
-                let k = j as f32;
-                let (x, y) = (k * TAU / 12.).sin_cos();
-                let pos = |v: f32| {
-                    lens.at(
-                        p.x + x * (30. + v * 47.),
-                        p.y + y * (18. + 26. * v) - v * v * 38.,
-                        3.79,
-                    )
-                };
-                let w = Vec3::X * (0.016 * (1. - a));
-                b.tri(
-                    pos(a) - w,
-                    pos(a) + w,
-                    pos(a + 0.259),
-                    if j % 3 == 0 { WHITE } else { shade },
-                );
-                b.glow(pos(a), 0.071, shade, 0.87 * (1. - a));
+        if a >= 1. {
+            continue;
+        }
+        if miss {
+            for side in [-1., 1.] {
+                let dx = side * (39. + 8. * a);
+                let pos = |x, y| lens.at(p.x + dx + x, p.y + y, 3.84);
+                b.tri(pos(0., -12.), pos(0., 12.), pos(side * 6., 0.), shade);
             }
+            continue;
+        }
+        // Eight tapered sparks follow a ballistic path around the pressed key.
+        for j in 0..10 {
+            let k = j as f32;
+            let (x, y) = (k * TAU / 10.).sin_cos();
+            let pos = |v: f32| {
+                lens.at(
+                    p.x + x * (31. + v * 24.),
+                    p.y + y * (19. + v * 13.) - v * (61. + k * 3.) + 76. * v * v,
+                    3.913,
+                )
+            };
+            let point = pos(a);
+            let w = (Vec3::X * y - Vec3::Y * x) * (0.025 * (1. - a));
+            b.gradient(
+                [point - w, point + w, pos((a - 0.195).max(-0.103))],
+                [Vec3::ZERO; 3],
+                [WHITE, WHITE, shade],
+            );
+            b.glow(point, 0.082, shade, 0.811 * (1. - a));
         }
     }
     let mut previous: Option<(f32, PadSite)> = None;
@@ -348,10 +394,36 @@ fn scoreboard(ui: &Ui, g: &Game, f: &Frame, run: &Run) {
         let sx = if player { x + 126. } else { x + 69. };
         ui.text(sx, 16., 26., &format!("{score:06}"), WHITE);
         let age = f.t - strike.time;
+        let charge = g.gestures[usize::from(!player)].bloom(f.t);
         if combo > 0 {
             let pos = x + 32. + offset;
-            ui.rect(pos - 28., 54., 56., 21., 7., INK);
-            ui.text(pos, 55., 17., &format!("x{combo}"), c);
+            let raised = charge * 2.;
+            let size = 17. + raised;
+            ui.rect(
+                pos - 28. - raised,
+                54.,
+                56. + 2. * raised,
+                21. + raised,
+                7.,
+                mix(INK, GOLD, charge),
+            );
+            ui.text(
+                pos,
+                55.,
+                size,
+                &format!("x{combo}"),
+                if charge > 0.461 { INK } else { c },
+            );
+        }
+        // The crown is based on the scores actually shown. A tie has no crown.
+        if run.score != g.score && player == g.leader.is_gt() {
+            let pos = if player { 84. } else { 556. };
+            let bounce = 1. - ease((f.t - g.lead_time) / 0.449);
+            let p = |dx: f32, dy: f32| vec2(pos + dx, 30. - 3.1 * bounce + dy);
+            ui.tri(p(-7., -3.), p(-5., 4.), p(2., 4.), GOLD);
+            ui.tri(p(7., -3.), p(5., 4.), p(-2., 4.), GOLD);
+            ui.tri(p(0., -7.), p(5., 4.), p(-5., 4.), GOLD);
+            ui.rect(pos - 5., 35. - 3.1 * bounce, 10., 1.7, 0.8, GOLD);
         }
         if age < 0.381 {
             let (word, shade) = match strike.grade {
@@ -380,26 +452,28 @@ fn scoreboard(ui: &Ui, g: &Game, f: &Frame, run: &Run) {
 
 pub(super) fn hud(ui: &Ui, g: &Game, f: &Frame, run: &Run) {
     scoreboard(ui, g, f, run);
-    let mut covered = [false; 4];
+    let mut clearance = [f32::INFINITY; 4];
     for (n, p) in pending(g, f) {
         let i = n.lane as usize;
-        if (p.y - STRIKE).abs() < 27. {
-            covered[i] = true;
-        }
+        let pad = receptor(i, g.presses[i], f.t);
+        clearance[i] = clearance[i].min(pad.y - p.y);
         key(ui, p.x, p.y, i, 23. * p.scale.sqrt(), INK);
     }
     for (i, &c) in NOTE.iter().enumerate() {
-        if covered[i] {
+        if clearance[i] < 21. {
             continue;
         }
-        let p = site(i as f32, 1.);
+        // Slide the stationary label toward the bottom bevel as the next
+        // note overlaps the top. Only hide it once the note covers its place.
+        let overlap = 1. - ease((clearance[i] - 21.) / 10.);
+        let p = receptor(i, g.presses[i], f.t);
         let light = g.presses[i].power(f.t);
         key(
             ui,
             p.x,
-            p.y,
+            p.y + 4. * overlap,
             i,
-            24. + light * 2.,
+            24. + light * 2. - 5. * overlap,
             if light > 0.663 {
                 INK
             } else {

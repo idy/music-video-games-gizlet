@@ -10,7 +10,7 @@ const sdk = process.env.GIZLET_INPUT_SDK;
 if (!sdk) throw Error("Use ./scripts/dev.sh test-web or set GIZLET_INPUT_SDK to device-input/web/src");
 const web = new URL("../dist/web/", import.meta.url);
 const standalone = "/pulse-parade/";
-const cartridge = "/play/github.com/idy/music-video-games-gizlet/v0.1.5/";
+const cartridge = "/play/github.com/idy/music-video-games-gizlet/v0.1.6/";
 const progress = "io.github.idy.pulse-parade.progress.v1";
 const chart = JSON.parse(await readFile(new URL("../assets/charts/matter.json", import.meta.url), "utf8"));
 const battle = JSON.parse(await readFile(new URL("../assets/tracks/004.json", import.meta.url), "utf8"));
@@ -319,6 +319,12 @@ async function play(browser, origin, hosted) {
     await openSongs(3, 48);
     await key("Enter");
     await selected("Guide", 3, 48);
+    await key(x);
+    await listen("Guide", 3, 48);
+    await key("Space");
+    await listen("Guide", 3, 48);
+    await key(x);
+    await selected("Guide", 3, 48);
     await key(y);
     await until(0.12);
     await selected("Play", 3, 48);
@@ -327,6 +333,12 @@ async function play(browser, origin, hosted) {
     await select("ArrowRight", "Home", 0, 4);
     await openSongs(0, 4);
     await key("Enter");
+    await selected("Guide", 0, 4);
+    await key(x);
+    await listen("Guide", 0, 4);
+    await key("Space");
+    await listen("Guide", 0, 4);
+    await key(x);
     await selected("Guide", 0, 4);
     await key(y);
     await selected("Play", 0, 4);
@@ -347,6 +359,12 @@ async function play(browser, origin, hosted) {
       await screen("Guide");
     }
     await selected("Guide", 1, 0);
+    // Preview all four bodies. The actual run must still begin as water.
+    for (const code of ["ArrowDown", "ArrowLeft", "ArrowUp", "ArrowRight"]) {
+      await direction(code);
+      await page.waitForTimeout(285);
+      await selected("Guide", 1, 0);
+    }
     await key("Enter");
     await selected("Play", 1, 0);
     assert.equal((await state()).score, 0);

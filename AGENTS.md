@@ -1,6 +1,6 @@
 # STEM Music Battle
 
-An offline 3D rhythm game for Gizlet OS. Version 0.1.5 has four game planets, 147 full songs and 588 playable combinations. Setup, controls and key files are in [README.md](README.md).
+An offline 3D rhythm game for Gizlet OS. Version 0.1.6 has four game planets, 147 full songs and 588 playable combinations. Setup, controls and key files are in [README.md](README.md).
 
 ## Commands
 
@@ -36,6 +36,8 @@ The stable mode order is Rhythm Battle, Matter Run, Spectrum Slide and Penguin P
 - Songs uses Up / Down with hold repeat to select a track, Left / Right or L1 / R1 to switch albums, and Y to toggle between album order and all songs ranked by challenge. Start launches the song, A opens its guide and B returns Home. The guide uses A to play, Y for a demo and B to return to Songs.
 - On Home and Songs, X plays, pauses or resumes the full recording. Switching selections starts playback after a short delay. A paused song keeps its position and silences the menu theme.
 - Keep the last song per planet and a separate best score per game and song pair. Preserve the old battle and original adventure scores during save migration. Keep the Lanterns total separate. Demos must leave records untouched.
+
+Rhythm Battle and Penguin Party use X in the guide to toggle unscored rehearsal with the selected track. During rehearsal A is a playable pad and Start starts a fresh run. In Spectrum Slide the guide accepts steering input. In the Matter guide the D-pad previews each shape without changing the starting state. Runs start as water. Preserve the four controls and music-clock scoring when changing the mesh in `src/matter/runner/body.rs`. Regular runs have one player. The gold companion appears only in Lanterns. Check both settled and changing forms with `PULSE_PLANET=1 PULSE_TRACK=0 PULSE_CAPTURE=how-0-zh,how-1-zh,how-2-zh,how-3-zh,how-4-zh,how-5-zh,how-6-zh,how-7-zh` in handheld mode. The first four show ice, water, vapor and plasma. The next four show the halfway poses.
 
 ## Art and timing
 

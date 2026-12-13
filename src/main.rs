@@ -144,7 +144,11 @@ fn captures(app: &mut App, b: &mut Batch, ui: &mut Ui, requests: &str) {
         app.save.zh = request.ends_with("-zh");
         app.sorted = mode == "easy";
         app.time = 0.41;
-        app.age = if mode == "approach" {
+        app.age = if mode == "how" && planet == 1 {
+            // how-0..3 sample settled forms, how-4..7 their midpoints.
+            let cycle = ((step % 4 + 3) % 4) as f32 * 2.6;
+            cycle + if step >= 4 { 4. * 2.6 + 0.12 } else { 0.9 }
+        } else if mode == "approach" {
             step as f32 / 60.
         } else {
             2.

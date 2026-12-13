@@ -84,6 +84,19 @@ fn band(t: f32) -> usize {
     }
 }
 
+// The two engines split visible light into warm and cool edges. In the
+// other bands both engines take their color from the passing wave.
+fn jets(cue: f32) -> [u32; 2] {
+    let k = band(cue);
+    let base = if k == 3 {
+        [0x24dfff, 0xff73d1]
+    } else {
+        [mix(BANDS[k], 0x6eeaff, 0.21), mix(BANDS[k], 0xff87f0, 0.24)]
+    };
+    let sun = smooth((cue - 148.65) / 3.);
+    [mix(base[0], 0x6bdfff, sun), mix(base[1], 0xff963a, sun)]
+}
+
 fn hue(f: &Frame, time: f32, index: usize) -> u32 {
     let t = Frame { t: time, ..*f }.cue(SCORE_DURATION);
     // Match the sung sequence of visible colors, then scatter the rainbow.
@@ -309,6 +322,8 @@ impl Game {
             time: f.t,
             turn,
             thrust,
+            jets: jets(cue),
+            flash: run.impact,
             spread,
             hurt: run.hurt,
             rot: Quat::from_rotation_z(bank)
@@ -436,11 +451,54 @@ pub fn mascot(b: &mut Batch, center: Vec3, size: f32, time: f32) {
         time,
         turn: 0.095,
         thrust: 0.74,
+        jets: jets(0.),
+        flash: 0.,
         spread: 0.,
         hurt: 0.,
         rot,
     }
     .draw(b);
+}
+
+/// Live steering sample on the guide. The fan is behind the craft and
+/// curves out of the bank, opposite to the direction of the nose.
+pub fn preview(b: &mut Batch, center: Vec3, size: f32, time: f32, turn: f32) {
+    let turn = turn.clamp(-1., 1.);
+    let rot = Quat::from_rotation_z(-0.56 * turn + 0.055 * (time * 1.72).sin())
+        * Quat::from_rotation_y(-0.39 * turn + 0.08 * (time * 1.06).cos())
+        * Quat::from_rotation_x(0.69 + 0.16 * turn.abs());
+    let glider = pilot::Glider {
+        center: center + vec3(turn * 0.116, 0.05 * (time * 2.13).sin(), 0.) * size,
+        size: size * 0.70,
+        time,
+        turn,
+        rot,
+        thrust: 0.52 + 0.47 * turn.abs(),
+        jets: jets(0.),
+        flash: 0.,
+        spread: 0.,
+        hurt: 0.,
+    };
+    let rear = center - Vec3::Z * size * 0.51;
+    for i in 0usize..15 {
+        let d = i as f32 - 7.;
+        let a = d * 0.125 - turn * 0.48;
+        let hue = SPECTRUM[i.div_ceil(2).min(6)];
+        let pulse = (0.5 + 0.5 * (time * 5. - d * 0.64).sin()).powi(2);
+        let bright = (1.0 - (d / 9.).abs()) * (0.54 + 0.46 * pulse);
+        let ray = |rad: f32, theta: f32| rear + radial(theta / STEP) * rad * size;
+        let span = 1.26 + 0.12 * bright + 0.14 * turn.abs();
+        let color = mix(hue, WHITE, 0.09 + 0.51 * bright);
+        b.quad(
+            ray(0.84, a - 0.021),
+            ray(0.84, a + 0.021),
+            ray(span, a + 0.039),
+            ray(span, a - 0.039),
+            color,
+        );
+        b.glow(ray(span, a), 0.16 * size, hue, 0.63 * bright);
+    }
+    glider.draw(b);
 }
 
 #[cfg(test)]

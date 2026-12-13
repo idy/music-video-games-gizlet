@@ -90,13 +90,17 @@ fn plumage(shadow: u32, light: u32, t: f32) -> u32 {
 }
 
 // The belly is broad at the base, with the throat tapering into the scarf.
-fn torso(b: &mut Batch, rig: Rig, hero: bool, quiet: f32) {
+fn torso(b: &mut Batch, rig: Rig, hero: bool, quiet: f32, squash: f32) {
     let foam = mix(0xfff8e8, 0x738caf, quiet);
     rig.skin(b, if hero { 24 } else { 16 }, 10, true, |u, v| {
         let (x, z) = (TAU * (u - 0.5)).sin_cos();
         let (h, r) = (PI * (v - 0.5)).sin_cos();
-        let width = r.max(0.001) * (1.0 - 0.21 * h);
-        let point = vec3(0.51 * x * width, 0.575 * h, 0.45 * z * width - 0.027 * h);
+        let width = r.max(0.001) * (1.0 - 0.21 * h) * (1.0 + 0.075 * squash);
+        let point = vec3(
+            0.51 * x * width,
+            0.575 * h * (1.0 - 0.123 * squash),
+            0.45 * z * width - 0.027 * h,
+        );
         let tummy = smooth((z - (0.47 + h * 0.16)) * 10.0);
         let feather = plumage(INK, BLUE, v);
         (
@@ -108,23 +112,25 @@ fn torso(b: &mut Batch, rig: Rig, hero: bool, quiet: f32) {
 
 // Circular sections are perpendicular to the curl, so even fully raised
 // flippers retain a broad leading edge and a much thinner trailing edge.
-fn flipper(b: &mut Batch, rig: Rig, p: &Pose, s: f32, hero: bool) {
+fn flipper(b: &mut Batch, rig: Rig, p: &Pose, s: f32, hero: bool) -> Vec3 {
     let swing = (-s * p.step).max(0.0) * (1.0 - p.flap);
     let wave = p.flap + p.reach * (1.0 - s) * 0.5;
-    let angle = 0.51 + 1.71 * wave + 0.2 * p.bob + 0.69 * swing - 0.37 * p.bow + 0.48 * p.slip;
+    let angle = 0.55 + 1.91 * wave + 0.196 * p.bob + 0.91 * swing - 0.34 * p.bow
+        + 0.86 * p.slip
+        + 0.65 * p.windup;
     let start = vec3(s * 0.393, 0.177, 0.03 + 0.157 * p.clap);
     let open = start
         + vec3(
             s * 0.676 * angle.sin(),
             -0.686 * angle.cos(),
-            0.127 - 0.21 * p.glide,
+            0.127 - 0.21 * p.glide + 0.21 * p.windup - 0.24 * p.flap,
         );
-    let close = vec3(s * 0.012, 0.018 + p.bow * 0.1, 0.716);
-    let drape = vec3(0.88 * s, 0.67, 0.072);
+    let close = vec3(-s * 0.008, 0.069 + p.bow * 0.1, 0.716);
+    let drape = vec3(0.962 * s, 0.622, 0.124);
     let end = open.lerp(close, p.clap).lerp(drape, p.embrace);
     let flex = vec3(
-        s * (0.118 + 0.135 * p.clap),
-        0.031 - 0.116 * p.clap + 0.088 * wave,
+        s * (0.118 + 0.16 * p.clap + 0.052 * wave),
+        0.031 - 0.116 * p.clap + 0.088 * wave + 0.11 * p.embrace,
         0.06,
     );
     let sections = if hero { 10 } else { 7 };
@@ -145,6 +151,7 @@ fn flipper(b: &mut Batch, rig: Rig, p: &Pose, s: f32, hero: bool) {
         let ink = plumage(0x254775, 0x081632, v);
         (point, mix(ink, 0x5489be, (0.8 - d).max(0.0) * 0.12))
     });
+    rig.point(end)
 }
 
 fn foot(b: &mut Batch, rig: Rig, hero: bool) {
@@ -246,21 +253,22 @@ fn face(b: &mut Batch, head: Rig, p: &Pose, hero: bool) {
 // A shaped upper lid closes on a curved line, leaving the same stroke as
 // a resting eye, an anxious squint or a broad smile.
 fn expression(b: &mut Batch, eye: Rig, p: &Pose, side: f32, hero: bool) {
-    let openness = 1.0 - p.blink;
+    let blink = p.blink.max((p.wink * side).max(0.0));
+    let openness = 1.0 - blink;
     let scale = if hero { 1.0 } else { 1.08 };
     let count = if hero { 14 } else { 10 };
     let shift = p.look * 0.021;
     for i in 0..count {
         let at = |j: usize, top: f32| {
             let u = j as f32 / count as f32;
-            let x = (u - 0.5) * 0.171 * scale;
+            let x = (u - 0.5) * 0.185 * scale;
             let curve = (1.0 - (2.0 * u - 1.0).powi(2)).max(0.0);
-            let y = (0.053 * curve - 0.022) * p.blink * (1.0 - 2.0 * p.sad)
+            let y = (0.053 * curve - 0.022) * blink * (1.0 - 2.0 * p.sad)
                 + arch(u) * (0.013 + 0.102 * openness) * top;
             vec3(x + shift, y, 0.017 - 1.2 * x * x - y * y)
         };
         let pos = [at(i, -1.0), at(i + 1, -1.0), at(i, 0.02), at(i + 1, 0.02)];
-        let tint = mix(0x344c7b, 0x0b1233, p.blink);
+        let tint = mix(0x3168a3, 0x0b1233, blink);
         let ink = 0x0a1231;
         b.gradient(
             [eye.point(pos[0]), eye.point(pos[1]), eye.point(pos[2])],
@@ -276,7 +284,7 @@ fn expression(b: &mut Batch, eye: Rig, p: &Pose, side: f32, hero: bool) {
     }
     if openness > 0.26 {
         for (x, y, r, c) in [
-            (-0.025, 0.043, 0.031, 0xffffff),
+            (-0.025, 0.043, 0.035, 0xffffff),
             (0.028, -0.038, 0.014, 0xa8eeff),
         ] {
             let center = eye.point(vec3(x + shift, y * openness, 0.018));
@@ -360,6 +368,30 @@ fn scarf(b: &mut Batch, neck: Rig, p: &Pose, tint: u32, hero: bool) {
         (path(a, v), shade)
     });
     if !hero {
+        // Contrasting scarf knots distinguish the two supporting dancers.
+        let side = if tint == 0x14e2cb { -1.0 } else { 1.0 };
+        let at = path(side * 0.38, 0.43) + Vec3::Z * 0.026;
+        for d in [-1., 1.] {
+            let knot = neck.joint(at + Vec3::X * d * 0.079, Quat::from_rotation_z(d * 0.12));
+            let p = |x, y, z| knot.point(vec3(d * x, y, z));
+            b.tri(
+                p(-0.088, 0., 0.036),
+                p(0.076, 0.093, 0.0),
+                p(0.081, -0.076, 0.0),
+                tint,
+            );
+            b.tri(
+                p(-0.088, 0., 0.037),
+                p(0.081, -0.076, 0.0),
+                p(0.081, -0.027, 0.023),
+                mix(tint, INK, 0.31),
+            );
+        }
+        b.dot(
+            neck.point(at + Vec3::Z * 0.058),
+            neck.size * 0.062,
+            0xfff9bc,
+        );
         return;
     }
     for j in 0..30 {
@@ -394,7 +426,7 @@ fn scarf(b: &mut Batch, neck: Rig, p: &Pose, tint: u32, hero: bool) {
         let path = |u: f32, v: f32| {
             let w = u * 2.0 - 1.0;
             let wave = 0.096 * (5.5 * v - p.beat * 1.14 + drift).sin() * v;
-            let x = -0.399 - length * v * (0.81 + 0.145 * p.flap + 0.30 * p.quiet) - 0.04 * wave;
+            let x = -0.399 - length * v * (0.71 - 0.09 * p.flap + 0.40 * p.quiet) - 0.04 * wave;
             let y = 0.016 - (0.16 + 0.36 * drift) * v
                 + wave
                 + 0.091 * w * (1.0 - v * 0.29)
@@ -451,34 +483,50 @@ fn scarf(b: &mut Batch, neck: Rig, p: &Pose, tint: u32, hero: bool) {
     }
 }
 
-pub(super) fn penguin(b: &mut Batch, at: Vec3, size: f32, p: &Pose, tint: u32, hero: bool) {
+pub(super) struct Contacts {
+    pub shoes: [Vec3; 2],
+    pub wings: [Vec3; 2],
+    pub chest: Vec3,
+}
+
+pub(super) fn penguin(
+    b: &mut Batch,
+    at: Vec3,
+    size: f32,
+    p: &Pose,
+    tint: u32,
+    hero: bool,
+) -> Contacts {
     let base = Rig {
-        at: at + vec3(0.073 * p.step, p.jump, 0.0) * size,
+        at: at + Vec3::Y * p.jump * size,
         size,
         q: Quat::from_rotation_y(p.yaw),
     };
+    let mut shoes = [Vec3::ZERO; 2];
     for (k, s) in [-1.0_f32, 1.0].into_iter().enumerate() {
         let lift = p.lift[k];
         let step = (p.step * s).max(0.0);
         let shoe = base.joint(
             vec3(
-                s * (0.219 + 0.091 * step + 0.11 * p.jump),
-                0.124 + 0.145 * lift + 0.16 * p.jump,
-                0.122 + 0.151 * step + 0.092 * lift - 0.125 * p.quiet,
+                s * (0.219 + 0.174 * step + 0.19 * p.jump),
+                0.124 + 0.182 * lift + 0.145 * p.jump,
+                0.122 + 0.206 * step + 0.144 * lift - 0.125 * p.quiet,
             ),
-            Quat::from_rotation_y(s * 0.21) * Quat::from_rotation_x(0.74 * p.jump - 0.56 * lift),
+            Quat::from_rotation_y(s * (0.21 + 0.35 * step))
+                * Quat::from_rotation_x(0.91 * p.jump - 0.73 * lift),
         );
+        shoes[k] = shoe.at;
         foot(b, shoe, hero);
     }
     let body = base.joint(
         vec3(
-            0.0,
-            0.63 + 0.051 * p.bob - 0.081 * p.land - 0.068 * p.bow,
-            0.0,
+            p.weight,
+            0.63 + 0.064 * p.bob - 0.061 * p.land - 0.068 * p.bow,
+            0.055 * p.clap,
         ),
         Quat::from_rotation_z(p.lean) * Quat::from_rotation_x(0.37 * p.bow),
     );
-    torso(b, body, hero, p.quiet);
+    torso(b, body, hero, p.quiet, p.land);
     // Three overlapping tail feathers lift as the bird leans into a turn.
     if hero && p.yaw.cos() < 0.60 {
         for side in [-1.0_f32, 0.0, 1.0] {
@@ -494,9 +542,7 @@ pub(super) fn penguin(b: &mut Batch, at: Vec3, size: f32, p: &Pose, tint: u32, h
             });
         }
     }
-    for side in [-1.0_f32, 1.0] {
-        flipper(b, body, p, side, hero);
-    }
+    let wings = [-1.0_f32, 1.0].map(|s| flipper(b, body, p, s, hero));
     let neck = body.joint(vec3(0.0, 0.277, 0.0), Quat::from_rotation_z(-0.09 * p.step));
     scarf(b, neck, p, tint, hero);
     let head = body.joint(
@@ -506,4 +552,9 @@ pub(super) fn penguin(b: &mut Batch, at: Vec3, size: f32, p: &Pose, tint: u32, h
             * Quat::from_rotation_x(-0.086 + 0.37 * p.bow - 0.108 * p.flap + p.pitch),
     );
     face(b, head, p, hero);
+    Contacts {
+        shoes,
+        wings,
+        chest: body.point(vec3(0., 0.069, 0.747)),
+    }
 }

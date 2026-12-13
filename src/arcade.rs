@@ -49,6 +49,11 @@ impl Session {
             demo,
         }
     }
+    pub fn join_story(&mut self) {
+        if let Mode::Matter(game) = &mut self.mode {
+            game.duet = true;
+        }
+    }
     pub fn rival(&self) -> u32 {
         match &self.mode {
             Mode::Duel(_, g) => g.rival_score(),

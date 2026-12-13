@@ -245,6 +245,15 @@ impl Pages {
     }
 }
 
+// In the toy shader, opaque geometry uses the unused alpha byte as
+// a material selector. Separate glow draws still use it for opacity.
+#[repr(u8)]
+pub enum Surface {
+    Cloud = 64,
+    Glass = 128,
+    Charged = 192,
+}
+
 pub struct Batch {
     v: Vec<Vertex>,
     indices: Vec<u16>,
@@ -372,6 +381,20 @@ impl Batch {
         let i = self.pages.base(self.v.len(), self.indices.len(), 4);
         self.v.extend([a, b, c, d]);
         self.indices.extend([i, i + 1, i + 2, i, i + 2, i + 3]);
+    }
+    pub fn coated_grid(
+        &mut self,
+        surface: Surface,
+        cols: usize,
+        rows: usize,
+        vertices: impl Iterator<Item = (Vec3, Vec3, u32)>,
+    ) {
+        let first = self.v.len();
+        self.grid(cols, rows, vertices);
+        let marker = surface as u8;
+        for v in &mut self.v[first..] {
+            v.col[3] = marker;
+        }
     }
     /// Row-major colored vertices. Preserve the caller's order and diagonal
     /// so a deforming grid shades exactly like the same individual triangles.

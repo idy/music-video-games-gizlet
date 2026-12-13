@@ -210,6 +210,43 @@ fn horizon(b: &mut Batch, t: f32, rise: f32, dawn: f32) {
             a = d;
         }
     }
+    // The colored arches return as a curtain of light on the night side.
+    // Match both ends of each strip to the atmospheric gradient underneath.
+    let surface = |x: f32, depth: f32| {
+        let k = levels
+            .partition_point(|row| row.0 > -depth)
+            .clamp(1, levels.len() - 1);
+        let (p, q) = (levels[k - 1], levels[k]);
+        mix(edge(x, p).1, edge(x, q).1, (-depth - p.0) / (q.0 - p.0))
+    };
+    for side in [-1.0, 1.0] {
+        let curtain = (0..=62).flat_map(|i| {
+            let u = i as f32 / 62.;
+            let alpha = (u * PI).sin().max(0.) * rise;
+            let x = side * (65. + 310. * u);
+            let f = TAU * u * 2.6 + t * 0.66 * side;
+            let fold = f.sin() * 6. + (f * 1.63).sin() * 5.;
+            let depth = 49. + u * 32. + fold;
+            let h = alpha * (11. + 6. * (t + 31. * u).cos() + 18. * scatter(i + 31));
+            let col = mix(0x24f1e6, 0xb177ff, (u * 5.0 + t * 0.7).sin() * 0.5 + 0.5);
+            [
+                (depth - h, 0.),
+                (depth - h * 0.29, 0.16),
+                (depth, 0.42),
+                (depth + 2., 0.19),
+                (depth + 10., 0.),
+            ]
+            .map(|(level, amount)| {
+                let c = surface(x, level);
+                (
+                    sky(x, limb(x) - level, 100.),
+                    Vec3::ZERO,
+                    mix(c, col, alpha * amount),
+                )
+            })
+        });
+        b.grid(5, 63, curtain);
+    }
     // Bright points below the thin atmosphere drift outwards under the ship.
     // Clustering them along arcs gives the dark side a sense of scale.
     for j in 0..34 {
@@ -283,6 +320,25 @@ pub fn draw(b: &mut Batch, cue: f32, night: f32, ending: f32) {
             ],
             [c, c, e, e],
         );
+    }
+    // A matched pair of meteor trails passes over the sun as the wings open.
+    if ending > 0.1 {
+        for j in 0..2 {
+            let u = ((cue - 148.0 - j as f32 * 0.42) / 8.0).clamp(0., 1.);
+            let a = (PI * u).sin().max(0.);
+            let x = 332. - u * 290.;
+            let y = 199. - u * 86. + 17. * j as f32;
+            let p = sky(x, y, 156.);
+            let tip = sky(x + 65. * a, y + 19.2 * a, 156.);
+            let dy = Vec3::Y * 0.43 * a;
+            let light = if j == 0 { 0xffde95 } else { 0x8deaff };
+            b.gradient(
+                [p - dy, p + dy, tip],
+                [Vec3::ZERO; 3],
+                [WHITE, light, 0x261950],
+            );
+            b.glow(p, 8.5 * a, light, 0.72 * a);
+        }
     }
     stars(b, cue, amount, dawn);
     moon(b, cue, amount, ending);

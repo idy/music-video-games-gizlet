@@ -19,8 +19,7 @@ fn sparkle(b: &mut Batch, p: Vec3, r: f32, c: u32) {
 fn disk(b: &mut Batch, p: Vec3, r: f32, c: u32) {
     b.ring(p, Vec3::Z, r * 0.5, r, c);
 }
-fn backdrop(b: &mut Batch, id: Track, t: f32, center: Vec3) {
-    let col = id.color();
+fn backdrop(b: &mut Batch, id: Track, t: f32, center: Vec3, col: u32) {
     let (a, z, field) = match id {
         Track::Matter => (0x16205b, 0x2055c6, 0x167ec9),
         Track::Spectrum => (0x231047, 0x72278d, 0xad3287),
@@ -145,10 +144,7 @@ fn reunion(b: &mut Batch, ui: &Ui, t: f32) {
     ui.draw_scene(b);
     ui.side_shade(0x0a0d32);
 }
-fn show_hero(ui: &Ui, b: &mut Batch, id: Track, t: f32, age: f32) {
-    let center = vec3(2.02, 0.52, 0.);
-    backdrop(b, id, t, center);
-    let arrival = (1. - age * 3.5).max(0.);
+fn platform(b: &mut Batch, col: u32) {
     let floor = vec3(2.05, -1.06, 0.);
     b.cone(floor - Vec3::Y * 0.24, floor, 1.47, 1.64, 0x131947);
     b.cone(
@@ -156,10 +152,16 @@ fn show_hero(ui: &Ui, b: &mut Batch, id: Track, t: f32, age: f32) {
         floor - Vec3::Y * 0.11,
         1.605,
         1.62,
-        id.color(),
+        col,
     );
-    b.ring(floor + Vec3::Y * 0.01, Vec3::Y, 1.41, 0.095, id.color());
+    b.ring(floor + Vec3::Y * 0.01, Vec3::Y, 1.41, 0.095, col);
     b.ring(floor + Vec3::Y * 0.012, Vec3::Y, 1.23, 0.025, MILK);
+}
+fn show_hero(ui: &Ui, b: &mut Batch, id: Track, t: f32, age: f32) {
+    let center = vec3(2.02, 0.52, 0.);
+    backdrop(b, id, t, center, id.color());
+    platform(b, id.color());
+    let arrival = (1. - age * 3.5).max(0.);
     let beat = (TAU * 2. * t).cos();
     let p = center + vec3(arrival * arrival * 2., 0.075 * beat - 0.028, 0.);
     let h = match id {
@@ -170,106 +172,340 @@ fn show_hero(ui: &Ui, b: &mut Batch, id: Track, t: f32, age: f32) {
     mascot(b, id, p, h * (1. - 0.18 * arrival), t);
     ui.draw_scene(b);
 }
-pub fn guide(ui: &Ui, b: &mut Batch, id: Track, t: f32, zh: bool, index: usize) {
-    let original = id as usize == index;
-    show_hero(ui, b, id, t, 1.);
-    let c = id.color();
+fn matter_preview(ui: &Ui, b: &mut Batch, time: f32, zh: bool, preview: (usize, usize, f32)) {
+    let (form, previous, u) = preview;
+    let colors = crate::matter::COLORS;
+    let tint = mix(colors[previous], colors[form], u);
+    let center = vec3(2.05, 0.57, 0.);
+    backdrop(b, Track::Matter, time, center, mix(0x172174, tint, 0.54));
+    platform(b, tint);
+    // The expanding ring and the silhouette share a single eased clock.
+    if u < 1. {
+        let ring = vec3(2.33, 0.65, -1.38);
+        let r = 1.22 + (1. - (1. - u).powi(2)) * 1.15;
+        b.ring(ring, Vec3::Z, r, 0.063 * (1. - u), tint);
+        for i in 0..10 {
+            let a = TAU * i as f32 / 10. + u * 0.39;
+            let p = ring + vec3(a.cos(), a.sin(), 0.) * r;
+            sparkle(b, p, 0.14 * (1. - u), MILK);
+            b.glow(p, 0.34, tint, 0.6 * (1. - u));
+        }
+    }
+    let sizes = [1.42, 1.44, 1.19, 1.34];
+    let height = sizes[previous] + (sizes[form] - sizes[previous]) * u;
+    let p = center + vec3(0., 0.043 * (time * 3.5).sin(), 0.);
+    crate::matter::form_portrait(b, p, height, time, form, previous, u);
+    ui.draw_scene(b);
+
     ui.print(
         24.,
-        40.,
-        20.,
+        19.,
+        18.,
         if zh { "玩法介绍" } else { "HOW TO PLAY" },
-        c,
+        MINT,
     );
-    ui.print(23., 67., 39., id.name(zh), MILK);
-    let rows = match (id, zh) {
-        (Track::Matter, true) => [
-            ("上 / 下", "蒸汽飞跃  /  水滴滑行"),
-            ("左 / 右", "冰块撞碎  /  电浆放电"),
-            ("A", "踩准节拍发动动作"),
-        ],
-        (Track::Matter, false) => [
-            ("UP / DOWN", "Vapor jumps  /  Water slides"),
-            ("LEFT / RIGHT", "Ice smashes  /  Plasma zaps"),
-            ("A", "Act when the ring closes"),
-        ],
-        (Track::Spectrum, true) => [
-            ("左 / 右", "轻点换轨  长按连续转向"),
-            ("光子", "依次接住发光的星星"),
-            ("闸门", "从红色闸门的缺口钻过"),
-        ],
-        (Track::Spectrum, false) => [
-            ("LEFT / RIGHT", "Tap to shift, hold to carve"),
-            ("STARS", "Catch each beam of light"),
-            ("GATES", "Fly through the open sector"),
-        ],
-        (Track::Penguin, true) => [
-            ("L1 / R1", "左脚和右脚踩拍"),
-            ("左 / A", "展翅和拍手"),
-            (
-                "双键",
-                if original {
-                    "两键同时按  定住时别动"
-                } else {
-                    "成对音符要一起按"
-                },
-            ),
-        ],
-        (Track::Penguin, false) => [
-            ("L1 / R1", "Step with the left or right foot"),
-            ("LEFT / A", "Flap or clap on the beat"),
-            (
-                "PAIRS",
-                if original {
-                    "Hit both! Stay still on Freeze"
-                } else {
-                    "Hit both notes together"
-                },
-            ),
-        ],
-    };
-    for (j, (key, tip)) in rows.iter().enumerate() {
-        let y = 132. + j as f32 * 65.;
-        ui.rect(24., y, ui.width(16., key) + 25., 22., 7., c);
-        ui.print(36., y + 2., 16., key, INK);
-        ui.print(24., y + 27., 21., tip, MILK);
-    }
-    ui.panel(22., 352., 596., 61., 14., INK, 191);
-    let tip = match (id, zh) {
-        (Track::Matter, true) => "第一关用水滴。听节拍，等光圈合拢再按 A。",
-        (Track::Matter, false) => "Start as water. Wait for the ring, then press A to slide.",
-        (Track::Spectrum, true) => "盯住前面的星星，跟随箭头转向。无需按 A。",
-        (Track::Spectrum, false) => {
-            "Look ahead for stars. Steer into them to collect automatically."
-        }
-        (Track::Penguin, true) => "跟随落下的音符。每命中十次，舞队就会壮大。",
-        (Track::Penguin, false) => "Play as the notes land. Every ten hits grow your dance crew.",
-    };
-    let tip = if id == Track::Penguin && !original {
+    ui.print(23., 40., 39., Track::Matter.name(zh), MILK);
+    ui.print(
+        25.,
+        87.,
+        if zh { 22. } else { 19. },
         if zh {
-            "跟着节拍，持续命中让舞队壮大。"
+            "按方向键变身"
         } else {
-            "Keep hitting notes to grow your dance crew."
+            "Try the D-pad to switch forms"
+        },
+        0xc4d8ff,
+    );
+    let labels = if zh {
+        [
+            ("左", "冰块", "撞碎"),
+            ("下", "水滴", "滑行"),
+            ("上", "蒸汽", "飞跃"),
+            ("右", "电浆", "放电"),
+        ]
+    } else {
+        [
+            ("Left", "Ice", "Smash"),
+            ("Down", "Water", "Slide"),
+            ("Up", "Vapor", "Jump"),
+            ("Right", "Plasma", "Zap"),
+        ]
+    };
+    for (i, (key, name, action)) in labels.into_iter().enumerate() {
+        let y = 121. + i as f32 * 54.;
+        let color = colors[i];
+        let active = form == i;
+        let ink = if active { INK } else { MILK };
+        let accent = if active { INK } else { color };
+        let fill = if active {
+            mix(color, MILK, 0.28 * (1. - u))
+        } else {
+            0x122059
+        };
+        ui.panel(23., y, 284., 45., 12., fill, if active { 255 } else { 183 });
+        let x = 47.;
+        let cy = y + 22.5;
+        ui.rect(x - 15., cy - 15., 30., 30., 8., accent);
+        let dir = [vec2(-1., 0.), vec2(0., 1.), vec2(0., -1.), vec2(1., 0.)][i];
+        let from = vec2(x, cy) - dir * 8.;
+        let end = vec2(x, cy) + dir * 9.;
+        let across = dir.perp() * 8.;
+        let arrow = if active { color } else { INK };
+        ui.line(from.x, from.y, x, cy, 4., arrow);
+        ui.tri(end, vec2(x, cy) + across, vec2(x, cy) - across, arrow);
+        let label_size = if zh { 22. } else { 19. };
+        ui.print(70., cy - label_size * 0.54, label_size, key, ink);
+        ui.print(130., y + 10., if zh { 24. } else { 22. }, name, accent);
+        ui.disc(215., cy, 10.5, accent);
+        ui.text(215., y + 13., 17., "A", if active { color } else { INK });
+        ui.print(232., cy - label_size * 0.54, label_size, action, ink);
+    }
+}
+
+fn glider_preview(ui: &Ui, b: &mut Batch, t: f32, zh: bool, turn: f32) {
+    let center = vec3(2.06, 0.53, 0.);
+    let tint = mix(
+        Track::Spectrum.color(),
+        if turn < 0. { 0x4de8ff } else { 0xffc142 },
+        turn.abs(),
+    );
+    backdrop(b, Track::Spectrum, t, center, tint);
+    platform(b, tint);
+    crate::spectrum::preview(b, center, 1.23, t, turn);
+    ui.draw_scene(b);
+    ui.print(
+        24.,
+        19.,
+        18.,
+        if zh { "玩法介绍" } else { "HOW TO PLAY" },
+        MINT,
+    );
+    ui.print(23., 40., 39., Track::Spectrum.name(zh), MILK);
+    ui.print(
+        25.,
+        87.,
+        if zh { 22. } else { 19. },
+        if zh {
+            "按左右键试飞"
+        } else {
+            "Try steering left and right"
+        },
+        0xc4d8ff,
+    );
+    for (j, label) in (if zh {
+        ["左转", "右转"]
+    } else {
+        ["LEFT", "RIGHT"]
+    })
+    .iter()
+    .enumerate()
+    {
+        let dir = if j == 0 { -1. } else { 1. };
+        let x = 24. + j as f32 * 146.;
+        let power = (dir * turn).max(0.);
+        let color = mix(0x1b2050, tint, power);
+        let ink = if power > 0.5 { INK } else { MILK };
+        ui.rect(x, 134., 136., 54., 12., color);
+        let mid = x + 30.;
+        ui.line(mid - dir * 8., 161., mid + dir * 8., 161., 3., ink);
+        for side in [-1., 1.] {
+            ui.line(mid, 161. + side * 8., mid + dir * 8., 161., 3., ink);
+        }
+        ui.text(x + 84., 148., 22., label, ink);
+    }
+    let tips = if zh {
+        [
+            "轻点换轨，长按连续转向",
+            "接住星星，跟上节拍",
+            "从红色闸门的缺口穿过",
+        ]
+    } else {
+        [
+            "Tap to shift, hold to carve",
+            "Follow the stars on the beat",
+            "Aim for the gap in each gate",
+        ]
+    };
+    for (j, text) in tips.iter().enumerate() {
+        let y = 214. + 40. * j as f32;
+        ui.disc(37., y + 11., 4., [0x58ddff, GOLD, CORAL][j]);
+        ui.print(53., y, if zh { 21. } else { 19. }, text, MILK);
+    }
+}
+
+fn rhythm_preview(app: &crate::app::App, ui: &Ui, b: &mut Batch, dance: bool) {
+    let zh = app.save.zh;
+    let lights = app.practice.lights(app.age);
+    let lane = (0..4)
+        .max_by(|&i, &j| lights[i].total_cmp(&lights[j]))
+        .unwrap();
+    let power = lights[lane];
+    let palette = if dance {
+        [0x40dcff, 0xff76ba, 0xffca46, 0x6dfa9e]
+    } else {
+        [0x31e9ff, 0xab92ff, 0xffce47, 0xff678b]
+    };
+    let id = if dance { Track::Penguin } else { Track::Matter };
+    let tint = mix(id.color(), palette[lane], power);
+    let center = vec3(2.08, 0.52, 0.);
+    backdrop(b, id, app.time, center, tint);
+    platform(b, tint);
+    if dance {
+        crate::penguin::preview(b, center, 1.28, app.time, lane, power);
+    } else {
+        crate::battle::preview(b, center, 1.40, app.time, lane, power);
+    }
+    ui.draw_scene(b);
+    let playing = app.practice.active;
+    let label = match (playing, zh) {
+        (true, true) => "自由练习  /  不计分",
+        (true, false) => "PRACTICE  /  NO SCORE",
+        (false, true) if !dance => "单人对战  /  电脑对手",
+        (false, false) if !dance => "SOLO DUEL  /  VS CPU",
+        (false, true) => "玩法介绍",
+        _ => "HOW TO PLAY",
+    };
+    ui.print(24., 18., 17., label, if playing { GOLD } else { MINT });
+    ui.print(
+        23.,
+        40.,
+        38.,
+        crate::library::mode_name(app.save.planet, zh),
+        MILK,
+    );
+    let action = match (playing, zh) {
+        (true, true) => "跟着音乐试一试",
+        (true, false) => "Play along with the song",
+        (false, true) => "按 X 跟着这首歌练习",
+        _ => "Press X to play along",
+    };
+    ui.print(25., 88., if zh { 21. } else { 19. }, action, 0xc4d8ff);
+    let tags = match (dance, zh) {
+        (true, true) => ["左脚", "展翅", "拍手", "右脚"],
+        (true, false) => ["Step L", "Flap", "Clap", "Step R"],
+        (false, true) => ["第一轨", "第二轨", "第三轨", "第四轨"],
+        _ => ["Lane 1", "Lane 2", "Lane 3", "Lane 4"],
+    };
+    for (i, &key) in ["L1", if zh { "左" } else { "LEFT" }, "A", "R1"]
+        .iter()
+        .enumerate()
+    {
+        let x = 24. + i as f32 * 73.;
+        let power = lights[i];
+        let y = 132. + power * 6.;
+        let color = palette[i];
+        ui.rect(x, 139., 65., 46., 11., 0x080e30);
+        ui.rect(x, y, 65., 46., 11., mix(color, MILK, 0.55 * power));
+        ui.text(x + 32.5, y + 10., 22., key, INK);
+        ui.text(
+            x + 32.5,
+            191.,
+            16.,
+            tags[i],
+            if power > 0.1 { color } else { MILK },
+        );
+        ui.rect(x + 4., 214., 57., 4., 2., 0x29316a);
+        ui.rect(x + 4., 214., 57. * power, 4., 2., color);
+    }
+    let notes = match (dance, zh) {
+        (true, true) => ["音符落到光圈时踩拍", "双音符要同时按", "连击召集舞伴"],
+        (true, false) => [
+            "Hit the rings on the beat",
+            "Play pairs together",
+            "Keep the beat to grow your crew",
+        ],
+        (_, true) => [
+            "音符到白线时按对应键",
+            "双音符要同时按",
+            "连击加分，赢过电脑对手",
+        ],
+        _ => [
+            "Tap when notes reach the line",
+            "Play pairs together",
+            "Chain hits to beat your rival",
+        ],
+    };
+    for (j, text) in notes.iter().enumerate() {
+        let y = 239. + 32. * j as f32;
+        ui.disc(35., y + 10., 3.6, palette[j]);
+        ui.print(49., y, if zh { 20. } else { 18. }, text, MILK);
+    }
+}
+
+pub fn guide(app: &crate::app::App, ui: &Ui, b: &mut Batch) {
+    let zh = app.save.zh;
+    let mode = app.save.planet;
+    let item = &crate::library::catalog().tracks[app.save.album];
+    let c = if mode == 0 { MINT } else { app.id().color() };
+    match mode {
+        1 => matter_preview(ui, b, app.time, zh, app.matter_preview()),
+        2 => glider_preview(ui, b, app.time, zh, app.practice.bank),
+        _ => rhythm_preview(app, ui, b, mode == 3),
+    }
+    ui.panel(22., 352., 596., 61., 14., INK, 211);
+    let tip = match (mode, zh) {
+        (1, true) => "第一关用水滴。听节拍，等光圈合拢再按 A。",
+        (1, false) => "Start as water. Wait for the ring, then press A to slide.",
+        (2, true) => "跟随箭头转向，自动收集光子，无需按 A。",
+        (2, false) => "Follow the arrows. Catch stars just by steering.",
+        (3, true) if app.save.album == 2 => "听到 Freeze 停住，等节拍回来再继续。",
+        (3, false) if app.save.album == 2 => "Hold still on Freeze, then come back on the beat.",
+        (3, true) => "跟着节拍，持续命中让舞队壮大。",
+        (3, false) => "Follow the beat to fill the stage with friends.",
+        (_, true) => "踩准节拍，赢过对手，拿下星球！",
+        _ => "Play on the beat and outscore the computer.",
+    };
+    ui.fit_text(320., 357., 20., 550., &item.title, c);
+    let line = if app.practice.active {
+        if zh {
+            "按 Start 从头挑战，练习不会改写成绩。"
+        } else {
+            "Start begins a scored run from the top."
         }
     } else {
         tip
     };
-    ui.fit_text(
-        320.,
-        357.,
-        20.,
-        550.,
-        &crate::library::catalog().tracks[index].title,
-        c,
-    );
-    ui.fit_text(320., 383., 19., 550., tip, MILK);
+    if mode == 0 && !app.practice.active {
+        ui.fit_text(
+            320.,
+            383.,
+            19.,
+            550.,
+            &format!(
+                "{} BPM       {}       {} {}",
+                item.bpm,
+                crate::hud::clock(item.seconds),
+                item.count,
+                if zh { "音符" } else { "NOTES" }
+            ),
+            MILK,
+        );
+    } else {
+        ui.fit_text(320., 383., 19., 550., line, MILK);
+    }
+    let pads = matches!(mode, 0 | 3);
     ui.key(32., 436., "B", if zh { "返回" } else { "Back" }, MILK);
-    ui.key(261., 436., "Y", if zh { "演示" } else { "Demo" }, MINT);
+    if pads {
+        let label = match (app.practice.active, zh) {
+            (false, true) => "练习",
+            (true, true) => "结束练习",
+            (false, false) => "Practice",
+            _ => "End practice",
+        };
+        ui.key(151., 436., "X", label, 0xa9d8ff);
+    }
     ui.key(
-        490.,
+        if pads { 333. } else { 261. },
         436.,
-        "A",
-        if zh { "挑战" } else { "Start song" },
+        "Y",
+        if zh { "演示" } else { "Demo" },
+        MINT,
+    );
+    ui.key(
+        468.,
+        436.,
+        if app.practice.active { "START" } else { "A" },
+        if zh { "挑战" } else { "Play" },
         GOLD,
     );
 }

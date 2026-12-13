@@ -6,6 +6,8 @@ mod arena;
 mod pilot;
 mod runway;
 
+pub use pilot::preview;
+
 const PERFECT: f32 = 0.085;
 const WINDOW: f32 = 0.185;
 const LEAD: f32 = 1.64;
@@ -63,7 +65,7 @@ impl Strike {
         grade: Grade::Miss,
     };
     fn power(self, t: f32) -> f32 {
-        if self.grade == Grade::Miss {
+        if self.grade == Grade::Miss || t < self.time {
             0.
         } else {
             let age = t - self.time;
@@ -90,6 +92,34 @@ impl Strike {
         } else {
             *self = beat;
         }
+    }
+}
+
+// The display tracks hands independently. A slightly staggered chord
+// can earn different grades without cutting the first stroke short.
+#[derive(Clone, Copy)]
+struct Gestures {
+    hands: [Strike; 2],
+    accent: f32,
+}
+impl Gestures {
+    const REST: Self = Self {
+        hands: [Strike::IDLE; 2],
+        accent: -9.,
+    };
+    fn play(&mut self, strike: Strike, combo: u32) {
+        if strike.grade == Grade::Miss {
+            self.accent = -9.;
+            return;
+        }
+        let hand = usize::from(strike.keys & 0b1100 != 0);
+        self.hands[hand] = strike;
+        if combo.is_multiple_of(8) {
+            self.accent = strike.time;
+        }
+    }
+    fn bloom(self, t: f32) -> f32 {
+        1. - ease((t - self.accent) / 0.584)
     }
 }
 
@@ -131,6 +161,9 @@ pub struct Game {
     score: u32,
     streak: u32,
     shown_ratio: f32,
+    gestures: [Gestures; 2],
+    leader: std::cmp::Ordering,
+    lead_time: f32,
 }
 
 impl Game {
@@ -147,6 +180,9 @@ impl Game {
             score: 0,
             streak: 0,
             shown_ratio: 0.5,
+            gestures: [Gestures::REST; 2],
+            leader: std::cmp::Ordering::Equal,
+            lead_time: -9.,
         }
     }
 
@@ -166,6 +202,7 @@ impl Game {
             keys: 1 << lane,
             grade,
         };
+        self.gestures[0].play(strike, run.combo);
         self.player.record(strike);
         self.presses[lane] = strike;
     }
@@ -184,6 +221,7 @@ impl Game {
             } else {
                 self.streak + 1
             };
+            self.gestures[1].play(event, self.streak);
             self.cursor += 1;
         }
         // Retire everything passed during a dropped frame. An already played
@@ -233,9 +271,29 @@ impl Game {
         while self.consumed.get(self.first) == Some(&true) {
             self.first += 1;
         }
+        let lead = run.score.cmp(&self.score);
+        if lead != self.leader && !lead.is_eq() {
+            self.leader = lead;
+            self.lead_time = now;
+        }
         let ratio = (run.score as f32 + 260.) / (run.score as f32 + self.score as f32 + 520.);
         run.energy = ratio.clamp(0.01, 0.99);
         self.shown_ratio += (run.energy - self.shown_ratio) * (1. - (-f.dt * 14.2).exp());
+    }
+
+    fn windup(&self, player: bool, f: &Frame) -> f32 {
+        let next = if player {
+            f.song.notes.get(self.first).map(|n| n.t)
+        } else {
+            self.script.get(self.cursor).map(|n| n.time)
+        };
+        next.map_or(0., |t| {
+            if t > f.t {
+                ease(1. - (t - f.t) / 0.224)
+            } else {
+                0.
+            }
+        })
     }
 
     fn finale(&self, f: &Frame) -> f32 {
@@ -339,6 +397,54 @@ mod tests {
                 assert!((0.4..0.8).contains(&ratio));
                 assert_eq!(run.misses, 0);
             }
+        }
+    }
+
+    #[test]
+    fn staggered_hands_keep_individual_impacts_and_grades() {
+        let s = example(&[(1., 1), (1., 2)]);
+        let mut g = Game::new(&s, 5);
+        let mut run = Run::default();
+        g.update(
+            &s.frame(1., 0.016, false, false),
+            &Pad::press(&[Key::Left]),
+            &mut run,
+        );
+        g.update(
+            &s.frame(1.13, 0.13, false, false),
+            &Pad::press(&[Key::A]),
+            &mut run,
+        );
+        assert_eq!((run.perfect, run.good, run.score), (1, 1, 201));
+        let [left, right] = g.gestures[0].hands;
+        assert_eq!((left.grade, right.grade), (Grade::Perfect, Grade::Good));
+        assert!(left.power(1.13) > 0.);
+        assert_eq!(right.power(1.12), 0.);
+        assert!(right.power(1.13) > 0.);
+        assert_eq!(right.power(1.6), 0.);
+    }
+
+    #[test]
+    fn milestones_and_crown_do_not_change_either_score() {
+        for (index, player, rival) in [(5, 33885, 17480), (81, 37485, 18162)] {
+            let s = crate::library::chart(index).unwrap();
+            let mut g = Game::new(&s, index);
+            let mut run = Run::default();
+            for n in &s.notes {
+                g.update(&s.frame(n.t, 0.016, false, true), &Pad::default(), &mut run);
+                if run.combo == 8 {
+                    assert_eq!(g.gestures[0].bloom(n.t), 1.);
+                }
+            }
+            g.update(
+                &s.frame(s.duration, 0.016, false, true),
+                &Pad::default(),
+                &mut run,
+            );
+            assert_eq!(run.score, player);
+            assert_eq!(g.rival_score(), rival);
+            assert_eq!(run.perfect, s.notes.len() as u32);
+            assert!(g.leader.is_gt());
         }
     }
 

@@ -8,13 +8,13 @@ mod gate;
 mod runner;
 
 pub use arrangement::arrange;
-pub use runner::{mascot, pair};
+pub use runner::{form_portrait, mascot, pair};
 
 const ICE: usize = 0;
 const WATER: usize = 1;
 const VAPOR: usize = 2;
 const PLASMA: usize = 3;
-const COLORS: [u32; 4] = [0x4ac3ff, 0x2affbe, 0xffc538, 0xff73ed];
+pub(crate) const COLORS: [u32; 4] = [0x4ac3ff, 0x2affbe, 0xffc538, 0xff73ed];
 const INK: u32 = 0x18204e;
 const WHITE: u32 = 0xfffefa;
 const EARLY: f32 = 0.4;
@@ -41,8 +41,29 @@ struct Action {
 }
 
 impl Action {
+    const IDLE: Self = Self {
+        form: WATER,
+        press: -5.,
+        contact: -5.,
+    };
+    const DURATION: f32 = 0.72;
+    const HOLD: f32 = 0.115;
+
     fn weight(&self, t: f32) -> f32 {
-        smooth((t - self.press) / 0.118) * (1. - smooth((t - self.contact - 0.075) / 0.34))
+        if t < self.press || t >= self.press + Self::DURATION {
+            return 0.;
+        }
+        if t < self.contact {
+            // A small immediate response, then a timed approach to the
+            // obstacle. Even a tap one frame early reaches full extension.
+            let lead = self.contact - self.press;
+            let attack = lead.min(0.195);
+            let ready = 0.14 + 0.18 * smooth((t - self.press) / 0.097);
+            return ready + (1. - ready) * smooth(1. - (self.contact - t) / attack);
+        }
+        // On-beat and late presses start here on the very first frame.
+        let settle = self.contact + Self::HOLD;
+        1. - smooth((t - settle) / (self.press + Self::DURATION - settle))
     }
 }
 
@@ -54,10 +75,14 @@ struct Collision {
 }
 
 pub struct Game {
+    pub(super) duet: bool,
     form: usize,
+    previous: usize,
     changed: f32,
     rejected: f32,
     action: Action,
+    // The trajectory survives cancelling a pose with the next direction.
+    last_jump: Action,
     // Accepted actions stay locked until the note is scored.
     armed: bool,
     collision: Option<Collision>,
@@ -70,15 +95,15 @@ pub struct Game {
 
 impl Game {
     pub fn new(song: &Song) -> Self {
+        runner::prepare();
         Self {
             form: WATER,
+            previous: WATER,
+            duet: false,
             changed: -5.,
             rejected: -5.,
-            action: Action {
-                form: WATER,
-                press: -5.,
-                contact: -5.,
-            },
+            action: Action::IDLE,
+            last_jump: Action::IDLE,
             armed: false,
             collision: None,
             next: 0,
@@ -89,13 +114,30 @@ impl Game {
         }
     }
 
-    fn select(&mut self, form: usize, t: f32, run: &mut Run) {
-        if form != self.form {
-            self.form = form;
-            self.changed = t;
-            self.rejected = -5.;
-            run.cue(form as u8);
+    fn visible_form(&self, t: f32) -> usize {
+        if self.armed || self.action.weight(t) > 0. {
+            self.action.form
+        } else {
+            self.form
         }
+    }
+
+    fn lift(&self, t: f32) -> f32 {
+        self.last_jump.weight(t)
+    }
+
+    fn select(&mut self, form: usize, t: f32, run: &mut Run) {
+        // A prepared gate owns the form through contact. Once it scores,
+        // a new direction changes the body without interrupting its flight.
+        if self.armed || form == self.form {
+            return;
+        }
+        self.previous = self.visible_form(t);
+        self.action = Action::IDLE;
+        self.form = form;
+        self.changed = t;
+        self.rejected = -5.;
+        run.cue(form as u8);
     }
 
     fn press(&mut self, form: usize, due: f32, t: f32, run: &mut Run) {
@@ -110,6 +152,9 @@ impl Game {
                 press: t,
                 contact: due.max(t),
             };
+            if form == VAPOR {
+                self.last_jump = self.action;
+            }
             if due - t > PERFECT {
                 run.cue(form as u8);
             }
@@ -145,12 +190,17 @@ impl Game {
         self.pace += (run.energy - self.pace) * (1. - (-f.dt * 6.5).exp());
         let speed = 8. + self.pace * 18.;
         self.distance += speed * f.dt;
+        // Keep a direction only for this frame. If the poll crosses contact,
+        // resolve the locked action first, then honor the new D-pad edge.
+        let mut after_contact = None;
         if !f.auto {
-            for (form, key) in [Key::Left, Key::Down, Key::Up, Key::Right]
-                .into_iter()
-                .enumerate()
-            {
-                if pad.hit(key) {
+            // A diagonal is one change. Keep the old priority order and
+            // never treat an unseen intermediate choice as the previous body.
+            let keys = [Key::Left, Key::Down, Key::Up, Key::Right];
+            if let Some(form) = keys.into_iter().rposition(|key| pad.hit(key)) {
+                if self.armed {
+                    after_contact = Some(form);
+                } else {
                     self.select(form, f.t, run);
                 }
             }
@@ -159,7 +209,11 @@ impl Game {
         while let Some(note) = f.song.notes.get(self.next) {
             let form = note.lane as usize;
             if f.auto && f.t >= note.t - 0.97 {
-                self.select(form, f.t, run);
+                // A demo lets the previous move finish. Even the fastest
+                // chart leaves time for a full switch before the next tap.
+                if self.action.weight(f.t) == 0. || f.t >= note.t - 0.105 {
+                    self.select(form, f.t, run);
+                }
                 if f.t >= note.t - 0.105 {
                     self.press(form, note.t, note.t - 0.105, run);
                 }
@@ -171,6 +225,9 @@ impl Game {
                 break;
             }
             self.resolve(form, note.t, f.t, run);
+            if let Some(form) = after_contact.take() {
+                self.select(form, f.t, run);
+            }
             if run.energy <= 0. {
                 break;
             }
@@ -197,12 +254,7 @@ impl Game {
 
     pub fn draw(&self, f: &Frame, b: &mut Batch, run: &Run) {
         let track = course::Track::new(self.distance, self.pace, f, run);
-        let lift = if self.action.form == VAPOR {
-            self.action.weight(f.t)
-        } else {
-            0.
-        };
-        track.draw(b, f, lift);
+        track.draw(b, f, self);
         for (i, note) in f.song.notes.iter().enumerate().skip(self.next) {
             if self.approach[i] == 0. {
                 break;
@@ -236,7 +288,8 @@ impl Game {
             return;
         };
         let want = note.lane as usize;
-        let ready = want == self.form;
+        let current = self.visible_form(f.t);
+        let ready = want == current;
         let left = note.t - f.t;
         let active = left <= EARLY && !self.armed;
         let wrong = (1. - sat((f.t - self.rejected) / 0.25)).max(run.hurt);
@@ -252,7 +305,7 @@ impl Game {
             .into_iter()
             .enumerate()
         {
-            let chosen = i == self.form;
+            let chosen = i == current;
             let sought = i == want;
             let x = x + cx;
             let y = y + cy;
@@ -296,11 +349,19 @@ impl Game {
         } else {
             ["SMASH", "SLIDE", "JUMP", "ZAP"]
         };
-        for (x, name) in [(cx, label[want]), (568. + dx, action[want])] {
-            ui.rect(x - 42., 389., 84., 23., 10., INK);
-            ui.text(x, 390., 17., name, COLORS[want]);
-        }
         let x = 568. + dx;
+        for (at, tag, form) in [
+            (cx, if f.zh { "当前" } else { "NOW" }, current),
+            (x, if f.zh { "目标" } else { "NEXT" }, want),
+        ] {
+            let color = COLORS[form];
+            ui.rect(at - 55., 389., 110., 24., 10., INK);
+            ui.rect(at - 51., 392., 39., 18., 7., color);
+            ui.fit_text(at - 31.5, 392., 16., 35., tag, INK);
+            ui.fit_text(at + 19., 390., 19., 59., label[form], color);
+        }
+        ui.rect(x - 41., 257., 82., 23., 10., INK);
+        ui.text(x, 258., 17., action[want], COLORS[want]);
         let y = cy + if self.armed { 4. } else { 0. };
         let lit = (active && ready) || self.armed;
         let r = if self.armed {
@@ -358,6 +419,175 @@ fn symbol(ui: &Ui, x: f32, y: f32, form: usize, c: u32) {
 mod tests {
     use super::*;
     use crate::game::Track;
+
+    #[test]
+    fn every_accepted_action_peaks_at_contact_and_recovers() {
+        let song = Track::Matter.load();
+        let due = song.notes[0].t;
+        for offset in [-EARLY, -PERFECT, -0.105, -0.006, 0., PERFECT, LATE] {
+            let mut g = Game::new(&song);
+            let mut run = Run::default();
+            let press = due + offset;
+            let contact = due.max(press);
+            g.update(
+                &song.frame(press, 0.016, false, false),
+                &Pad::press(&[Key::A]),
+                &mut run,
+            );
+            let action = g.action;
+            assert_eq!(action.weight(press - 0.01), 0.);
+            assert!(action.weight(press) > 0.);
+            assert_eq!(action.weight(contact), 1.);
+            assert_eq!(action.weight(contact + 0.11), 1.);
+            assert!(action.weight(press + 0.65) > 0.);
+            assert_eq!(action.weight(press + 0.74), 0.);
+            g.update(
+                &song.frame(contact, 0.016, false, false),
+                &Pad::default(),
+                &mut run,
+            );
+            let perfect = offset.abs() <= PERFECT;
+            assert_eq!(
+                (run.perfect, run.good, run.misses),
+                if perfect { (1, 0, 0) } else { (0, 1, 0) }
+            );
+            assert_eq!(run.score, if perfect { 211 } else { 137 });
+        }
+    }
+
+    #[test]
+    fn a_locked_move_does_not_queue_an_unseen_form() {
+        let song = Track::Matter.load();
+        let due = song.notes[0].t;
+        let mut g = Game::new(&song);
+        let mut run = Run::default();
+        for (at, keys) in [
+            (due - 0.27, &[Key::A][..]),
+            (due - 0.09, &[Key::Right]),
+            (due, &[]),
+        ] {
+            g.update(
+                &song.frame(at, 0.016, false, false),
+                &Pad::press(keys),
+                &mut run,
+            );
+            assert_eq!(g.visible_form(at), WATER);
+            assert_eq!(g.form, WATER);
+            assert_eq!(g.changed, -5.);
+        }
+        assert_eq!(run.good, 1);
+        assert_eq!(g.action.weight(due + 0.016), 1.);
+        // A fresh press on the frame after contact takes effect at once.
+        for (offset, key, previous, current) in [
+            (0.016, Key::Up, WATER, VAPOR),
+            (0.033, Key::Left, VAPOR, ICE),
+            (0.05, Key::Right, ICE, PLASMA),
+            (0.07, Key::Down, PLASMA, WATER),
+        ] {
+            let at = due + offset;
+            g.update(
+                &song.frame(at, 0.016, false, false),
+                &Pad::press(&[key]),
+                &mut run,
+            );
+            assert_eq!(g.previous, previous);
+            assert_eq!(g.changed, at);
+            assert_eq!(g.visible_form(at), current);
+            assert_eq!(g.action.weight(at), 0.);
+            assert_eq!(g.collision.unwrap().form, WATER);
+        }
+    }
+
+    #[test]
+    fn crossing_contact_scores_once_before_honoring_the_direction_edge() {
+        let song = Track::Matter.load();
+        let due = song.notes[0].t;
+        for at in [due, due + 0.026] {
+            let mut g = Game::new(&song);
+            let mut run = Run::default();
+            g.update(
+                &song.frame(due - 0.25, 0.016, false, false),
+                &Pad::press(&[Key::A]),
+                &mut run,
+            );
+            g.update(
+                &song.frame(at, 0.033, false, false),
+                &Pad::press(&[Key::Up, Key::Right, Key::A]),
+                &mut run,
+            );
+            assert_eq!(
+                (run.good, run.perfect, run.misses, run.score),
+                (1, 0, 0, 137)
+            );
+            assert_eq!(g.collision.unwrap().form, WATER);
+            assert_eq!(
+                (g.previous, g.visible_form(at), g.changed),
+                (WATER, PLASMA, at)
+            );
+            assert_eq!(g.lift(at), 0.);
+            assert!(!g.armed);
+        }
+    }
+
+    #[test]
+    fn switching_in_midair_keeps_the_jump_but_releases_the_body() {
+        let mut song = Track::Matter.load();
+        song.notes[0].lane = VAPOR as i32;
+        let due = song.notes[0].t;
+        let mut g = Game::new(&song);
+        let mut run = Run::default();
+        let launch = due - 0.105;
+        g.update(
+            &song.frame(launch, 0.016, false, false),
+            &Pad::press(&[Key::Up, Key::A]),
+            &mut run,
+        );
+        let flight = g.action;
+        assert_eq!(g.lift(launch), flight.weight(launch));
+        for (offset, key, body) in [
+            (0.01, Key::Left, ICE),
+            (0.095, Key::Down, WATER),
+            (0.21, Key::Right, PLASMA),
+        ] {
+            let t = due + offset;
+            g.update(
+                &song.frame(t, 0.016, false, false),
+                &Pad::press(&[key]),
+                &mut run,
+            );
+            assert_eq!(g.visible_form(t), body);
+            assert_eq!(g.action.weight(t), 0.);
+            assert_eq!(g.lift(t), flight.weight(t));
+        }
+        assert_eq!(run.perfect, 1);
+        assert_eq!(g.lift(due + 0.11), 1.);
+        assert!((0.0..1.).contains(&g.lift(due + 0.42)));
+        assert_eq!(g.lift(launch + Action::DURATION), 0.);
+    }
+
+    #[test]
+    fn demo_finishes_each_move_before_its_next_switch() {
+        let song = Track::Matter.load();
+        let mut g = Game::new(&song);
+        let mut run = Run::default();
+        for note in &song.notes {
+            for offset in [-0.105, 0., 0.111, 0.521] {
+                let at = note.t + offset;
+                g.update(
+                    &song.frame(at, 0.016, false, true),
+                    &Pad::default(),
+                    &mut run,
+                );
+                assert_eq!(g.visible_form(at), note.lane as usize);
+                assert_eq!(g.action.press, note.t - 0.105);
+                assert!(g.action.weight(at) > 0.);
+            }
+        }
+        assert_eq!(
+            (run.perfect, run.good, run.misses, run.score),
+            (66, 0, 0, 65_157)
+        );
+    }
 
     #[test]
     fn early_hit_is_staged_and_cannot_be_upgraded() {

@@ -95,6 +95,42 @@ fn note(ui: &Ui, lane: usize, k: f32, flags: u32) {
     }
 }
 
+// The clock empties from the top of the snowflake. Even with the
+// lyrics hidden, a player can see how long to hold the freeze.
+fn freeze_clock(ui: &Ui, t: f32, zh: bool, broken: bool) {
+    let ink = if broken { 0xff839b } else { 0x9ff9ff };
+    let word = match (broken, zh) {
+        (true, true) => "动啦",
+        (true, false) => "You moved!",
+        (false, true) => "定住！别按键",
+        (false, false) => "Freeze! Hands off!",
+    };
+    let width = ui.width(22., word) + 82.;
+    let o = vec2(320. - width * 0.5 + 25., 85.);
+    ui.panel(320. - width * 0.5, 62., width, 46., 23., INK, 231);
+    ui.arc(o.x, o.y, 17., 2., 0., TAU, 0x474976);
+    let left = 1. - ((t - FREEZE) / (SWAY - FREEZE)).clamp(0., 1.);
+    ui.arc(o.x, o.y, 17., 3., -PI * 0.5, TAU * left - PI * 0.5, ink);
+    if broken {
+        for s in [-1.0_f32, 1.] {
+            ui.line(o.x - 7., o.y - 7. * s, o.x + 7., o.y + 7. * s, 3.1, ink);
+        }
+    } else {
+        for i in 0..6 {
+            let a = TAU * i as f32 / 6. + PI * 0.5;
+            let dir = vec2(a.cos(), a.sin());
+            let edge = o + dir * 11.;
+            let fork = o + dir * 6.;
+            ui.line(o.x, o.y, edge.x, edge.y, 2.2, ink);
+            for s in [-1., 1.] {
+                let end = fork + dir * 2.6 + vec2(-dir.y, dir.x) * s * 3.3;
+                ui.line(fork.x, fork.y, end.x, end.y, 1.7, ink);
+            }
+        }
+    }
+    ui.text(335., 73., 22., word, ink);
+}
+
 impl Game {
     fn rail_and_pad(&self, f: &Frame, ui: &Ui, lane: usize, offset: f32) {
         let shift = Vec2::X * if lane < 2 { -offset } else { offset };
@@ -114,6 +150,15 @@ impl Game {
         };
         let active = (FEVER..LAST_CHORUS).contains(&lyrics);
         let pulse = if active { f.pulse } else { 0.0 };
+        let due = f
+            .song
+            .notes
+            .iter()
+            .enumerate()
+            .skip(self.head)
+            .take_while(|(_, n)| n.t <= f.t + 0.28)
+            .find(|(i, n)| !self.done[*i] && n.lane as usize == lane)
+            .map_or(0., |(_, n)| smooth(1. - (n.t - f.t).abs() / 0.28));
 
         ui.line(high.x, high.y, at.x, at.y, 11.0, INK);
         ui.line(
@@ -138,7 +183,12 @@ impl Game {
         let flash = (0.82 * hit + 0.45 * press + 0.31 * pulse).min(1.0);
         ui.rect(x - 29.5, at.y - 20.0, 59.0, 75.0, 20.0, INK);
         ui.disc(x, at.y + 3.3, 31.3, INK);
-        ui.disc(x, y, 28.8, light);
+        ui.disc(x, y, 28.8, mix(light, WHITE, due * 0.83));
+        if due > 0.03 {
+            // A closing arc follows each note into its matching pad.
+            let sweep = due * PI * 0.77;
+            ui.arc(x, y, 33.5, 2.7, PI * 0.5 - sweep, PI * 0.5 + sweep, light);
+        }
         ui.disc(x, y, 25.7, mix(INK, light, 0.24 + flash * 0.65));
         ui.arc(
             x,
@@ -156,19 +206,6 @@ impl Game {
             24.5,
             if flash > 0.49 { INK } else { WHITE },
         );
-        let labels = if f.zh {
-            ["左脚", "展翅", "拍手", "右脚"]
-        } else {
-            ["LEFT", "FLAP", "CLAP", "RIGHT"]
-        };
-        ui.text(
-            x,
-            at.y + 33.0,
-            if f.zh { 16.0 } else { 14.0 },
-            labels[lane],
-            light,
-        );
-
         if hit > 0.0 {
             let perfect = self.perfect[lane];
             let r = 26.0 + 18.0 * (1.0 - hit);
@@ -187,6 +224,20 @@ impl Game {
                 star(ui, p, 7.8 * hit, if j % 2 == 0 { 0xffed89 } else { WHITE });
             }
         }
+        // Keep the action label readable through the expanding hit ring.
+        ui.rect(x - 24., at.y + 33., 48., 17., 6., INK);
+        let labels = if f.zh {
+            ["左脚", "展翅", "拍手", "右脚"]
+        } else {
+            ["LEFT", "FLAP", "CLAP", "RIGHT"]
+        };
+        ui.text(
+            x,
+            at.y + 33.0,
+            if f.zh { 16.0 } else { 14.0 },
+            labels[lane],
+            light,
+        );
     }
 
     pub(super) fn hide_rails(cue: Cues) -> f32 {
@@ -229,11 +280,7 @@ impl Game {
         } else if cue.intro < 7.74 {
             say("Step on the beat!", "跟着节拍踏步", WHITE, 363.0, 222.0);
         } else if (FREEZE..SWAY).contains(&t) {
-            if self.freeze == Freeze::Broken {
-                say("You moved!", "动啦", 0xff849b, 68.0, 180.0);
-            } else {
-                say("Freeze! Hands off!", "定住！别按键", 0xacfaff, 68.0, 244.0);
-            }
+            freeze_clock(ui, t, f.zh, self.freeze == Freeze::Broken);
         } else if (SWAY..REST).contains(&t) && self.freeze == Freeze::Held {
             say("Frozen!  +1000", "定住了  +1000", 0xffed80, 68.0, 208.0);
         } else if (REST..FEVER - 0.83).contains(&t) {

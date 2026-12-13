@@ -234,7 +234,7 @@ impl Lighting {
     }
 }
 
-fn stage(b: &mut Batch, player: bool, pulse: f32) {
+fn stage(b: &mut Batch, player: bool, pulse: f32, combo: u32, surge: f32) {
     let s = if player { -1. } else { 1. };
     let c = if player { MINT } else { PINK };
     let base = vec3(s * 3.758, 0., 0.);
@@ -268,14 +268,30 @@ fn stage(b: &mut Batch, player: bool, pulse: f32) {
     );
     b.ring(base + Vec3::Y * 0.014, Vec3::Y, 1.159, 0.021, c);
     b.glow(base + vec3(0., 0.05, 1.57), 0.581, c, 0.29 + 0.417 * pulse);
-    for i in 0..12 {
-        let x = i as f32 * 0.235 - 1.293;
+    // Eight LED cells fill toward the crystal. A completed row discharges
+    // through the edge of the platform and into both drivers of the suit.
+    if surge > 0. {
+        let r = 1.519 + (1. - surge) * 0.857;
+        b.ring(base + Vec3::Y * 0.039, Vec3::Y, r, 0.104 * surge, GOLD);
+        for j in 0..18 {
+            let (x, z) = (j as f32 * TAU / 18.).sin_cos();
+            let dir = vec3(x, 0., z);
+            let rim = vec3(z, 0., -x) * 0.079 * surge;
+            let p = base + dir * (r - 0.041) + Vec3::Y * 0.061;
+            let tip = base + dir * (r + 0.331) + Vec3::Y * (0.244 + 0.526 * (1. - surge));
+            b.gradient([p - rim, p + rim, tip], [Vec3::ZERO; 3], [WHITE, GOLD, c]);
+        }
+    }
+    for i in 0..8 {
+        let x = -s * (i as f32 * 0.329 - 1.151);
+        let filled = combo % 8 > i;
+        let paint = mix(if filled { c } else { 0x485579 }, GOLD, surge);
         let p = base + vec3(x.sin() * 1.719, -0.195, x.cos() * 1.719);
         b.cube(
             p,
-            vec3(0.142, 0.049, 0.026),
+            vec3(0.311, 0.081, 0.031),
             Quat::from_rotation_y(x),
-            if i % 2 == 0 { c } else { WHITE },
+            paint,
         );
     }
 }
@@ -358,7 +374,12 @@ fn crystal(b: &mut Batch, g: &Game, f: &Frame, run: &Run) -> Vec3 {
     } else {
         PINK
     };
-    let size = 0.688 + 0.081 * boost + 0.043 * f.pulse;
+    let clash = player.min(rival);
+    let size = 0.688 + 0.081 * boost + 0.043 * f.pulse + 0.067 * clash;
+    let aura = (1. - ease((f.t - g.lead_time) / 0.36)) * boost;
+    if aura > 0. {
+        b.glow(center + Vec3::Z * 0.731, 1.434, GOLD, aura * 0.44);
+    }
     let tip = center + Vec3::Y * size;
     let foot = center - Vec3::Y * size;
     let equator = |i: i32| {
@@ -367,10 +388,19 @@ fn crystal(b: &mut Batch, g: &Game, f: &Frame, run: &Run) -> Vec3 {
     };
     for i in 0..7 {
         let (a, d) = (equator(i), equator(i + 1));
+        let hue = mix(
+            color,
+            if (a + d).x < 2. * center.x {
+                MINT
+            } else {
+                PINK
+            },
+            clash,
+        );
         let tint = if i % 2 == 0 {
-            color
+            hue
         } else {
-            mix(color, 0x5958de, 0.419)
+            mix(hue, 0x5958de, 0.419)
         };
         b.gradient(
             [a, d, tip],
@@ -433,7 +463,7 @@ fn crystal(b: &mut Batch, g: &Game, f: &Frame, run: &Run) -> Vec3 {
         b.ring(ring, Vec3::Z, 0.423 + u * 1.173, 0.063 * (1. - u), hue);
         for i in 0..17 {
             let k = i as f32;
-            let a = k * 2.47 + age;
+            let a = k * 2.47 + age + if hue == PINK { 0.476 } else { 0. };
             let (x, y) = a.sin_cos();
             let v = vec3(x, y * 0.816, (k * 1.73).sin() * 0.691);
             let p = center + v * (0.621 + u * (1.33 + 0.47 * (k * 3.233).cos()))
@@ -480,8 +510,11 @@ pub(super) fn draw(b: &mut Batch, g: &Game, f: &Frame, run: &Run, lens: &Lens) {
         }
     }
     for player in [true, false] {
-        stage(b, player, f.pulse);
-        speaker(b, player, f.pulse);
+        let performance = g.gestures[usize::from(!player)];
+        let champion = if player { run.combo } else { g.streak };
+        let surge = performance.bloom(f.t);
+        stage(b, player, f.pulse, champion, surge);
+        speaker(b, player, f.pulse.max(surge));
         pilot::draw(b, player, g, f, run, target);
     }
 }

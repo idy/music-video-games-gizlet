@@ -57,6 +57,7 @@ impl Game {
         let opening = 1.0 - smooth((light.cues.intro - 1.9) / 4.3);
         let swing = (f.beat * PI / 8.0).sin();
         let push = 0.075 * run.impact - 0.092 * run.hurt;
+        let jump = passage(f.t - self.jump, 0.0, 0.123, 0.214, 0.37);
         let eye = vec3(
             0.34 * swing * light.energy * (1.0 - dark) * (1.0 - finale)
                 + 0.49 * opening
@@ -65,11 +66,16 @@ impl Game {
             1.86 - 0.76 * dark - 0.19 * finale + 0.052 * light.energy * swing,
             5.76 - push - 0.035 * light.pulse - 0.36 * opening + 0.65 * dark + 0.28 * light.solo
                 - 0.28 * light.spark
-                - 0.37 * finale,
+                - 0.37 * finale
+                + 0.135 * jump,
         );
         b.camera(
             eye,
-            vec3(0.11 * dark, 0.934 + 0.395 * dark + 0.056 * finale, 0.0),
+            vec3(
+                0.11 * dark,
+                0.934 + 0.395 * dark + 0.056 * finale + 0.093 * jump,
+                0.0,
+            ),
             43.0,
         );
         let sky = light.tint(0x131352, 0x050d2b, 0x4b74ce);
@@ -77,13 +83,18 @@ impl Game {
         b.sky(sky, far);
         horizon(b, &light);
         theater(b, &light);
-        ice(b, &light);
+        let hottest = self
+            .hit
+            .into_iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap();
+        ice(b, &light, COLORS[hottest.0], fade(t - hottest.1, 0.43));
         if !self.routine.catalog {
             shooting_star(b, &light);
             self.wishes(b, t);
         }
         celebration(b, &light);
-        self.bursts(b, t);
     }
 
     // Each tap in the instrumental break lights one more star. The stars
@@ -110,19 +121,19 @@ impl Game {
         }
     }
 
-    fn bursts(&self, b: &mut Batch, t: f32) {
+    pub(super) fn bursts(&self, b: &mut Batch, t: f32, contacts: sculpt::Contacts) {
         for (i, at) in self.hit.iter().copied().enumerate() {
             let u = (t - at) / 0.38;
             if !(0.0..1.0).contains(&u) {
                 continue;
             }
             let color = COLORS[i];
-            let side = if i == 0 { -1.0 } else { 1.0 };
+
             let r = 1.0 - (1.0 - u).powi(2);
             let perfect = self.perfect[i];
             let power = if perfect { 1.0 } else { 0.72 };
             if i == 0 || i == 3 {
-                let center = vec3(side * 0.422, 0.035, 0.33);
+                let center = contacts.shoes[i / 3].with_y(0.035);
                 b.ring(
                     center,
                     Vec3::Y,
@@ -130,7 +141,16 @@ impl Game {
                     0.076 * (1.0 - u),
                     color,
                 );
-                b.glow(center, 0.53, color, 0.62 * (1.0 - u));
+                b.glow(center, 0.72, color, 0.62 * (1.0 - u));
+                // Ice crystals jump out in a shallow, six-pointed fan.
+                for m in 0..6 {
+                    let a = TAU * m as f32 / 6.0;
+                    let d = vec3(a.cos(), 0., a.sin());
+                    let w = d.cross(Vec3::Y) * 0.055 * (1.0 - u);
+                    let stem = center + d * (0.16 + 0.38 * r);
+                    let tip = center + d * (0.41 + 0.72 * r) + Vec3::Y * 0.15 * power * (1. - u);
+                    b.tri(stem - w, stem + w, tip, mix(color, 0xefffff, 0.39));
+                }
                 for k in 0..8 {
                     let a = k as f32 * TAU / 8.0;
                     let p = center
@@ -146,29 +166,59 @@ impl Game {
                         if k % 2 == 0 { 0xffffff } else { color },
                     );
                 }
-            } else {
-                for s in [-1.0_f32, 1.0] {
-                    let origin = if i == 2 {
-                        vec3(0.0, 0.66, 0.84)
-                    } else {
-                        vec3(s * 0.84, 1.03, 0.32)
-                    };
-                    b.glow(
-                        origin,
-                        0.32,
-                        color,
-                        (if i == 2 { 0.27 } else { 0.64 }) * (1.0 - u),
-                    );
-                    for k in 0..5 {
-                        let a = k as f32 * 0.465 + if i == 2 { -0.90 } else { -0.37 };
-                        let d = vec3(s * a.cos(), a.sin() + 0.16, -0.157);
-                        let pos = origin + d * (0.18 + 0.66 * power * r);
-                        let c = if k % 2 == 0 && perfect {
-                            0xffffff
-                        } else {
-                            color
+            } else if i == 1 {
+                // Each wing pulls its own pair of tapered streamers.
+                for (wing, side) in contacts.wings.into_iter().zip([-1., 1.]) {
+                    b.glow(wing, 0.49, color, 0.75 * (1.0 - u));
+                    for j in 0..2 {
+                        let edge = |k: usize| {
+                            let v = k as f32 / 10.;
+                            let turn = 2.36 * v;
+                            let ext = 0.24 + j as f32 * 0.17;
+                            let tip = wing
+                                + vec3(
+                                    side * (0.04 + ext * turn.sin() + 0.19 * u),
+                                    -0.038 - (0.41 + 0.21 * r) * v * v - 0.22 * v,
+                                    -1.36 * v,
+                                );
+                            let w = Vec3::X * (0.043 * power * (1. - u) * (PI * v).sin());
+                            (tip - w, tip + w)
                         };
-                        glint(b, pos, 0.097 * (1.0 - u), c);
+                        let mut prev = edge(0);
+                        for k in 1..=10 {
+                            let end = edge(k);
+                            b.quad(
+                                prev.0,
+                                prev.1,
+                                end.1,
+                                end.0,
+                                if j == 0 { 0xffe0fb } else { color },
+                            );
+                            prev = end;
+                        }
+                    }
+                    glint(
+                        b,
+                        wing + vec3(0.11 * side, 0.085 + r * 0.16, 0.04),
+                        0.154 * (1. - u),
+                        0xffe7f6,
+                    );
+                }
+            } else if (t - self.duet).abs() > 0.36 {
+                let origin = contacts.chest;
+                let pulse = passage(u, 0.0, 0.107, 0.201, 0.86);
+                b.glow(origin, 0.353 * power, color, 0.69 * pulse);
+                glint(b, origin + Vec3::Z * 0.042, 0.181 * pulse, 0xfff9be);
+                for j in 0..8 {
+                    let a = (j as f32 + 0.5) * TAU / 8.0;
+                    let dir = vec3(a.cos(), a.sin() * 0.83, 0.);
+                    let root = origin + dir * (0.075 + 0.40 * r);
+                    let tip = root + dir * (0.184 * power * pulse);
+                    let w = dir.cross(Vec3::Z) * (0.031 * pulse);
+                    let c = if j % 2 == 0 { 0xffe077 } else { 0xffaa46 };
+                    b.tri(root - w, root + w, tip, c);
+                    if perfect && j % 2 == 0 {
+                        glint(b, tip, 0.076 * pulse, 0xfffcdb);
                     }
                 }
             }
@@ -451,7 +501,7 @@ fn theater(b: &mut Batch, l: &Light) {
     }
 }
 
-fn ice(b: &mut Batch, l: &Light) {
+fn ice(b: &mut Batch, l: &Light, accent_color: u32, heat: f32) {
     let origin = vec3(0.0, -0.012, -0.51);
     let p = |a: f32, r: f32, y: f32| origin + vec3(a.cos() * r, y, a.sin() * r);
     let frost = l.tint(0xa7dcfb, 0x36618c, 0xffd4b2);
@@ -468,10 +518,31 @@ fn ice(b: &mut Batch, l: &Light) {
         );
         let pool = mix(frost, side, 0.09 + 0.16 * a.sin().abs());
         let bright = mix(rim, lit, 0.53 + 0.23 * l.night);
-        b.gradient(
-            [origin, p(a, 1.91, 0.0), p(z, 1.91, 0.0)],
-            [Vec3::ZERO; 3],
-            [frost, pool, pool],
+        // A radial mosaic picks up the lane color under a heel and
+        // sends the pulse out towards the rim of the ice.
+        let ridge = |j: usize| {
+            if j.is_multiple_of(4) {
+                1.64
+            } else if j % 4 == 2 {
+                0.74
+            } else {
+                1.11
+            }
+        };
+        let u = p(a, ridge(i), 0.);
+        let v = p(z, ridge(i + 1), 0.);
+        let influence = heat * (0.35 + 0.16 * l.energy) * (1. - l.night);
+        let seam = if i % 4 < 2 {
+            mix(pool, rim, 0.42)
+        } else {
+            mix(pool, side, 0.16)
+        };
+        let tone = mix(seam, accent_color, influence);
+        b.gradient([origin, u, v], [Vec3::ZERO; 3], [frost, tone, tone]);
+        wash(
+            b,
+            [u, p(a, 1.91, 0.), p(z, 1.91, 0.), v],
+            [tone, pool, pool, mix(tone, rim, 0.26)],
         );
         wash(
             b,

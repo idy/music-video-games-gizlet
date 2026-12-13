@@ -164,6 +164,105 @@ pub enum Screen {
     Quit,
     Error,
 }
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct GuideForm {
+    form: usize,
+    previous: usize,
+    changed_at: f32,
+}
+impl GuideForm {
+    const DURATION: f32 = 0.24;
+
+    fn cycle(age: f32) -> Self {
+        const HOLD: f32 = 2.6;
+        let step = (age / HOLD) as usize;
+        Self {
+            form: (step + 1) % 4,
+            previous: if step == 0 { 1 } else { step % 4 },
+            changed_at: step as f32 * HOLD,
+        }
+    }
+
+    fn progress(self, age: f32) -> f32 {
+        if self.previous == self.form {
+            1.
+        } else {
+            ((age - self.changed_at) / Self::DURATION).clamp(0., 1.)
+        }
+    }
+
+    fn select(self, form: usize, age: f32) -> Self {
+        if form == self.form {
+            return self;
+        }
+        let u = self.progress(age);
+        if form == self.previous {
+            // A quick reversal retraces the same shape without snapping.
+            Self {
+                form,
+                previous: self.form,
+                changed_at: age - (1. - u) * Self::DURATION,
+            }
+        } else {
+            Self {
+                form,
+                previous: if u < 0.5 { self.previous } else { self.form },
+                changed_at: age,
+            }
+        }
+    }
+}
+
+/// Ephemeral guide input, kept separate from a scored Session. Multiple
+/// pressed pads light together even though the mascot has one lead gesture.
+pub(crate) struct Practice {
+    pub active: bool,
+    pub bank: f32,
+    last_steer: (f32, f32),
+    hits: [f32; 4],
+}
+impl Default for Practice {
+    fn default() -> Self {
+        Self {
+            active: false,
+            bank: 0.,
+            last_steer: (0., -1.),
+            hits: [-1.; 4],
+        }
+    }
+}
+impl Practice {
+    fn steer(&mut self, p: &Pad, age: f32, dt: f32) -> bool {
+        let tap = p.hit(Key::Right) as i32 - p.hit(Key::Left) as i32;
+        if tap != 0 {
+            self.last_steer = (tap as f32, age);
+        }
+        let held = p.down(Key::Right) as i32 - p.down(Key::Left) as i32;
+        let aim = if held != 0 {
+            held as f32
+        } else if age - self.last_steer.1 < 0.22 {
+            self.last_steer.0
+        } else {
+            0.
+        };
+        self.bank += (aim - self.bank) * (1. - (-15. * dt).exp());
+        tap != 0
+    }
+    pub fn lights(&self, age: f32) -> [f32; 4] {
+        let mut lights = [0.; 4];
+        if self.active {
+            for (out, last) in lights.iter_mut().zip(self.hits) {
+                let u = ((age - last) / 0.43).clamp(0., 1.);
+                *out = 1. - u * u * (3. - 2. * u);
+            }
+        } else {
+            let phase = age / 0.67;
+            let step = phase as usize % 4;
+            lights[step] = (1. - phase.fract() * 1.44).max(0.);
+        }
+        lights
+    }
+}
 pub struct App {
     pub songs: [Song; 3],
     pub save: Save,
@@ -180,6 +279,8 @@ pub struct App {
     prior_planet: usize,
     pub extra: Option<Song>,
     repeat: f32,
+    guide_form: Option<GuideForm>,
+    pub practice: Practice,
     auto_listen: bool,
     scene: Scene,
     sent: Option<f32>,
@@ -207,6 +308,8 @@ impl App {
             songs,
             extra: None,
             repeat: 0.,
+            guide_form: None,
+            practice: Practice::default(),
             auto_listen: false,
             sorted: false,
             prior_planet: 0,
@@ -241,10 +344,29 @@ impl App {
             self.audio.audition(None);
             self.repeat = 0.;
         }
+        if s == Screen::Guide {
+            self.guide_form = None;
+        }
+        if self.screen == Screen::Guide || s == Screen::Guide {
+            self.practice = Practice::default();
+        }
         self.screen = s;
         self.age = 0.;
         self.choice = 0;
     }
+    // Water leads because the first gates use the slide. Manual selection
+    // pins the preview for this guide visit, without changing the run.
+    fn guide_selection(&self) -> GuideForm {
+        self.guide_form
+            .unwrap_or_else(|| GuideForm::cycle(self.age))
+    }
+
+    pub(crate) fn matter_preview(&self) -> (usize, usize, f32) {
+        let selection = self.guide_selection();
+        let u = selection.progress(self.age);
+        (selection.form, selection.previous, u * u * (3. - 2. * u))
+    }
+
     fn listen(&mut self) {
         self.auto_listen = false;
         self.audio.audition(Some(self.save.album));
@@ -338,6 +460,9 @@ impl App {
         let audio = if self.journey || mode == index + 1 {
             self.extra = None;
             self.session = Session::new(id, &self.songs[index], demo);
+            if self.journey {
+                self.session.join_story();
+            }
             self.audio.start(id)
         } else {
             let prepared = self.audio.take_chart(index).map(|mut song| {
@@ -528,10 +653,44 @@ impl App {
                 }
             }
             Screen::Guide => {
+                let mode = self.save.planet;
                 if b {
                     self.song_screen();
-                } else if a || start || p.hit(Key::Y) {
+                } else if start || p.hit(Key::Y) || (a && !self.practice.active) {
                     self.play(p.hit(Key::Y));
+                } else if mode == 1 {
+                    let keys = [Key::Left, Key::Down, Key::Up, Key::Right];
+                    if let Some(form) = keys.iter().rposition(|&key| p.hit(key)) {
+                        self.guide_form = Some(self.guide_selection().select(form, self.age));
+                        self.audio.sfx(9 + form as u8);
+                    }
+                } else if mode == 2 {
+                    if self.practice.steer(p, self.age, dt) {
+                        self.audio.sfx(11);
+                    }
+                } else if p.hit(Key::X) {
+                    self.practice = Practice {
+                        active: !self.practice.active,
+                        ..Practice::default()
+                    };
+                    self.audio
+                        .audition(self.practice.active.then_some(self.save.album));
+                    self.audio.sfx(13);
+                } else if self.practice.active {
+                    self.audio.pump_preview(dt);
+                    for (lane, key) in [Key::L1, Key::Left, Key::A, Key::R1].iter().enumerate() {
+                        if p.hit(*key) {
+                            self.practice.hits[lane] = self.age;
+                            self.audio.guide_hit(
+                                if mode == 3 {
+                                    Track::Penguin
+                                } else {
+                                    Track::Matter
+                                },
+                                lane,
+                            );
+                        }
+                    }
                 }
             }
             Screen::Film => {
@@ -772,8 +931,7 @@ impl App {
                 }
             }
             Screen::Songs => atlas::songs(self, ui, b),
-            Screen::Guide if self.save.planet == 0 => atlas::guide(self, ui, b),
-            Screen::Guide => lobby::guide(ui, b, id, self.time, zh, i),
+            Screen::Guide => lobby::guide(self, ui, b),
             Screen::Results if self.journey => lobby::story_end(
                 ui,
                 b,
@@ -885,6 +1043,134 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn matter_guide_cycles_then_pins_until_reopened() {
+        let mut app = App::new(true);
+        app.save.choose_planet(1);
+        app.save.remember(27);
+        app.go(Screen::Songs);
+        let tap = |a: &mut App, key| a.tick(&Pad::press(&[key]), 0.02, true);
+        tap(&mut app, Key::A);
+        let profile = serde_json::to_vec(&app.save).unwrap();
+        assert_eq!(app.screen, Screen::Guide);
+        app.tick(&Pad::default(), 0.4, true);
+        for form in [1, 2, 3, 0, 1] {
+            assert_eq!(app.matter_preview().0, form);
+            app.tick(&Pad::default(), 2.6, true);
+        }
+        for (i, key) in [Key::Left, Key::Down, Key::Up, Key::Right]
+            .into_iter()
+            .enumerate()
+        {
+            let previous = app.matter_preview().0;
+            tap(&mut app, key);
+            assert_eq!(app.matter_preview(), (i, previous, 0.0));
+            app.tick(&Pad::default(), 0.12, true);
+            assert!((app.matter_preview().2 - 0.5).abs() < 0.001);
+            app.tick(&Pad::default(), 3.0, true);
+            assert_eq!(app.matter_preview(), (i, previous, 1.0));
+            assert_eq!(app.screen, Screen::Guide);
+        }
+        assert_eq!(serde_json::to_vec(&app.save).unwrap(), profile);
+        tap(&mut app, Key::B);
+        assert_eq!(app.screen, Screen::Songs);
+        tap(&mut app, Key::A);
+        assert_eq!(app.matter_preview(), (1, 1, 1.));
+        assert_eq!(app.save.album, 27);
+    }
+
+    #[test]
+    fn guide_reversals_keep_the_visible_shape() {
+        let mut app = App::new(true);
+        app.save.choose_planet(1);
+        app.go(Screen::Guide);
+        app.tick(&Pad::default(), 2.68, true);
+        let (form, previous, blend) = app.matter_preview();
+        assert_eq!((form, previous), (2, 1));
+        assert!(blend > 0. && blend < 0.5);
+        app.tick(&Pad::press(&[Key::Down]), 0., true);
+        let (form, previous, reversed) = app.matter_preview();
+        assert_eq!((form, previous), (1, 2));
+        assert!((blend + reversed - 1.).abs() < 0.001);
+        app.tick(&Pad::default(), 0.1, true);
+        assert_eq!(app.matter_preview(), (1, 2, 1.));
+    }
+
+    #[test]
+    fn guide_directions_only_affect_matter_and_preserve_launch_controls() {
+        let mut app = App::new(true);
+        for mode in [0, 2, 3] {
+            app.save.choose_planet(mode);
+            app.go(Screen::Guide);
+            app.tick(&Pad::press(&[Key::Right]), 0.02, true);
+            assert_eq!(app.guide_form, None);
+            assert_eq!(app.screen, Screen::Guide);
+        }
+        app.save.choose_planet(1);
+        for key in [Key::A, Key::Start, Key::Y] {
+            app.go(Screen::Guide);
+            app.tick(&Pad::press(&[Key::Up]), 0.02, true);
+            app.tick(&Pad::press(&[key]), 0.02, true);
+            assert_eq!(app.screen, Screen::Play);
+            assert_eq!(app.session.id, Track::Matter);
+            assert_eq!(app.session.demo, key == Key::Y);
+        }
+    }
+
+    #[test]
+    fn rehearsal_has_real_inputs_but_cannot_score_or_change_the_saved_song() {
+        let mut app = App::new(true);
+        for mode in [0, 3] {
+            app.save.choose_planet(mode);
+            let saved = serde_json::to_vec(&app.save).unwrap();
+            app.go(Screen::Guide);
+            app.tick(&Pad::press(&[Key::X]), 0.02, true);
+            assert!(app.practice.active);
+            for (a, b) in [(Key::L1, Key::R1), (Key::Left, Key::A)] {
+                app.tick(&Pad::press(&[a, b]), 0.53, true);
+                assert_eq!(app.screen, Screen::Guide);
+                assert_eq!(
+                    app.practice
+                        .lights(app.age)
+                        .iter()
+                        .filter(|p| **p > 0.99)
+                        .count(),
+                    2
+                );
+            }
+            assert_eq!(saved, serde_json::to_vec(&app.save).unwrap());
+            app.tick(&Pad::press(&[Key::Start]), 0.02, true);
+            assert_eq!(app.screen, Screen::Play);
+            assert_eq!(app.session.run.score, 0);
+            assert!(!app.practice.active);
+            app.go(Screen::Guide);
+            app.tick(&Pad::press(&[Key::X]), 0.02, true);
+            app.tick(&Pad::press(&[Key::B]), 0.02, true);
+            assert_eq!(app.screen, Screen::Songs);
+            assert!(!app.practice.active);
+        }
+    }
+    #[test]
+    fn glider_banks_then_levels_and_starts_on_the_original_lane() {
+        let mut app = App::new(true);
+        app.save.choose_planet(2);
+        app.go(Screen::Guide);
+        for key in [Key::Left, Key::Right] {
+            app.tick(&Pad::press(&[key]), 0.06, true);
+            let bank = app.practice.bank;
+            assert!(if key == Key::Left {
+                bank < -0.5
+            } else {
+                bank > 0.5
+            });
+            app.tick(&Pad::default(), 0.55, true);
+            assert!(app.practice.bank.abs() < 0.01);
+        }
+        app.tick(&Pad::press(&[Key::A]), 0.02, true);
+        assert_eq!(app.screen, Screen::Play);
+        assert_eq!(app.session.id, Track::Spectrum);
+    }
+
     #[test]
     fn chosen_mode_stays_when_changing_songs() {
         let mut a = App::new(true);

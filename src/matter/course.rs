@@ -57,20 +57,34 @@ impl Track {
         vec3(self.bend * v * v / (135. + v * 2.1), v * v * 0.00068, -d)
     }
 
-    pub(super) fn draw(&self, b: &mut Batch, f: &Frame, lift: f32) {
+    pub(super) fn draw(&self, b: &mut Batch, f: &Frame, g: &Game) {
+        let lift = g.lift(f.t);
+        let slide = if g.action.form == WATER {
+            g.action.weight(f.t)
+        } else {
+            0.
+        };
+        let switch = sat((f.t - g.changed) / 0.38);
+        let lean = (PI * switch).sin().powi(2) * [-1., -0.46, 0.46, 1.][g.form];
         let t = f.t;
         let push = self.hit * (self.hit * PI).sin();
         let jolt = self.hurt * (t * 61.).sin() + 0.39 * push * (83. * t).sin();
         let dawn = self.sky.sunrise;
         let pair = 1. - smooth((self.sky.cue - 6.026) / 2.23) + dawn;
         let breathe = smooth((self.sky.cue - 117.54) / 3.83);
-        let y = 4.05 - 0.58 * self.pace + 0.08 * jolt + 0.144 * push - 0.46 * dawn;
-        let z = 7.41 - 0.68 * self.pace - 0.4 * push + self.hurt * 0.27 + 1.72 * breathe;
-        let lens = 47.6 + self.pace * 5.1 - 1.07 * push - 4.2 * breathe;
+        // Dip under the pipe and follow a jump without displacing the
+        // on-screen timing ring or moving the next gate on its beat.
+        let y = 4.05 - 0.58 * self.pace + 0.08 * jolt + 0.144 * push - 0.46 * dawn - 0.29 * slide
+            + 0.32 * lift;
+        let z =
+            7.41 - 0.68 * self.pace - 0.4 * push + self.hurt * 0.27 + 1.72 * breathe - 0.12 * slide;
+        let lens =
+            47.3 + self.pace * 5.8 - 1.07 * push - 4.2 * breathe + 1.24 * slide + 0.93 * lean.abs();
         let side = (1.213 + 0.284 * (t * 0.731).sin()) * (1. - pair * 0.862);
-        let eye = vec3(side + 0.107 * jolt, y, z);
+        let eye = vec3(side + 0.107 * jolt + 0.128 * lean, y, z);
         let angle = (y / z).atan()
-            - ((0.647 - 0.079 * breathe + 0.051 * lift) * (lens * PI / 360.).tan()).atan();
+            - ((0.647 - 0.079 * breathe + 0.067 * lift - 0.037 * slide) * (lens * PI / 360.).tan())
+                .atan();
         let at = vec3(
             -0.161 * self.bend - 0.173 * side,
             y - angle.tan() * (z + 4.),
@@ -263,7 +277,12 @@ impl Track {
                 let detail = d < 29.;
                 let liquid = [0x2ed0cc, 0x458dff, 0xff8b35, 0xd75bff];
                 let solution = liquid[((i + tick + side + (i + tick) / 4).rem_euclid(4)) as usize];
-                let color = mix(solution, 0x7678df, self.sky.dusk * 0.491);
+                let haze = smooth((d - 8.) / 30.) * 0.41;
+                let color = mix(
+                    mix(solution, 0xaacdfa, 0.12 + haze),
+                    0x7678df,
+                    self.sky.dusk * 0.491,
+                );
                 let pearl = mix(PEARL, 0x7781b3, self.sky.dusk);
                 let copper = mix(COPPER, 0xf87d86, self.sky.dusk);
                 let sea = mix(SEA, 0x37376e, self.sky.dusk);

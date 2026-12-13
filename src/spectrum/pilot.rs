@@ -1,6 +1,7 @@
 //! A swept-wing racing glider. Its nose points down the course (-Z), with
 //! the cockpit recessed between the two spars and the engines facing aft.
 use super::*;
+use crate::stage::Surface;
 
 const PEARL: u32 = 0xc0d8ed;
 const CERAMIC: u32 = 0x9ebbe4;
@@ -21,6 +22,8 @@ pub(super) struct Glider {
     pub time: f32,
     pub turn: f32,
     pub thrust: f32,
+    pub jets: [u32; 2],
+    pub flash: f32,
     pub spread: f32,
     pub hurt: f32,
 }
@@ -32,6 +35,10 @@ impl Glider {
 
     pub fn outlets(self) -> [Vec3; 2] {
         [-1., 1.].map(|s| self.p(JET_X * s, JET_Y, JET_Z))
+    }
+
+    fn light(self, side: f32) -> u32 {
+        mix(self.jets[(side > 0.) as usize], RED, self.hurt)
     }
 
     // Join elliptical stations along the longitudinal axis. Derive normals
@@ -106,29 +113,41 @@ impl Glider {
                 _ => IRIDIUM,
             },
         );
-        // Recessed windscreen and seat. Deliberately show only the back of
-        // the helmet and its longitudinal stripe above the windscreen.
-        self.shell(
-            b,
-            0.,
-            &[
-                [-1.34, 0.096, 0.018, 0.025],
-                [-1.06, 0.150, 0.143, 0.131],
-                [-0.73, 0.202, 0.239, 0.201],
-                [-0.36, 0.196, 0.294, 0.223],
-                [0.05, 0.159, 0.279, 0.161],
-                [0.34, 0.119, 0.194, 0.099],
-                [0.51, 0.088, 0.046, 0.029],
-            ],
-            |i, j| match j {
-                0..=1 if i <= 3 => 0x177899,
-                0..=2 => 0x122954,
-                3 => 0x5adfea,
-                _ => KEEL,
-            },
+        // Curved blue canopy under the pilot. Two broad reflections move
+        // across the glass as the glider banks. Reuse the shared glass pass.
+        let canopy = [
+            [-1.34, 0.096, 0.018, 0.025],
+            [-1.06, 0.150, 0.143, 0.131],
+            [-0.73, 0.202, 0.239, 0.201],
+            [-0.36, 0.196, 0.294, 0.223],
+            [0.05, 0.159, 0.279, 0.161],
+            [0.34, 0.119, 0.194, 0.099],
+            [0.51, 0.088, 0.046, 0.029],
+        ];
+        b.coated_grid(
+            Surface::Glass,
+            13,
+            canopy.len(),
+            canopy
+                .into_iter()
+                .enumerate()
+                .flat_map(|(row, [z, y, w, h])| {
+                    (0..=12).map(move |i| {
+                        let (s, c) = ((i as f32 - 6.) * PI / 12.).sin_cos();
+                        let n = vec3(s, c, (row as f32 - 2.7) * 0.15).normalize_or_zero();
+                        let stripe = (1. - (s + 0.36 - self.turn * 0.43).abs() * 4.3).max(0.);
+                        let col = mix(
+                            if row < 3 { 0x16619e } else { 0x09173c },
+                            self.light(s),
+                            0.34 * stripe,
+                        );
+                        (self.p(w * s, y + c * h, z), self.rot * n, col)
+                    })
+                }),
         );
         let hat = Self {
-            center: self.p(0.036 * self.turn, 0.401 - 0.028 * self.thrust, -0.258),
+            size: self.size * 1.225,
+            center: self.p(0.048 * self.turn, 0.437 - 0.031 * self.thrust, -0.228),
             rot: self.rot
                 * Quat::from_rotation_z(0.16 * self.turn)
                 * Quat::from_rotation_y(-0.20 * self.turn),
@@ -154,6 +173,13 @@ impl Glider {
         );
         for s in [-1., 1.] {
             let cap = |x| hat.p(s * x, -0.013, 0.0);
+            // Gold cheek guards and a tiny V-shaped rear running light.
+            b.rod(
+                hat.p(s * 0.082, 0.016, 0.178),
+                hat.p(0., -0.021, 0.201),
+                0.014 * self.size,
+                self.light(s),
+            );
             b.rod(cap(0.155), cap(0.207), self.size * 0.071, KEEL);
             b.rod(cap(0.205), cap(0.215), self.size * 0.052, ICE);
             let p = |x, y, z| self.p(s * x, y, z);
@@ -220,10 +246,11 @@ impl Glider {
     // trailing edge, thickness]. The front and rear hinges move differently
     // under load, like a glider twisting its wingtips to turn.
     fn vane(self, b: &mut Batch, s: f32, feather: usize, sections: &[[f32; 5]]) {
-        let hue = mix(ICE, 0xffe289, self.spread * 0.72);
+        let hue = mix(self.light(s), WHITE, 0.12 + 0.38 * self.flash);
         let flex = 0.060 * (self.time * 4.1 - feather as f32 * 0.48).sin()
-            + 0.046 * self.thrust
-            + 0.13 * s * self.turn;
+            + 0.051 * self.thrust
+            + 0.069 * self.flash
+            + 0.158 * s * self.turn;
         let extend = self.spread * [0.61, 0.54, 0.47, 0.13][feather];
         let point = |[x, y, a, d, h]: [f32; 5], t: f32, crown: f32| {
             let reach = (x - 0.74).max(0.0);
@@ -247,7 +274,12 @@ impl Glider {
             (0.48, -0.65),
             (0., 0.),
         ];
-        let base = [PEARL, 0x419fd9, 0xc9dcff, AMBER][feather];
+        let base = [
+            PEARL,
+            mix(0x267cc8, hue, 0.49),
+            mix(0x8ab9eb, hue, 0.33),
+            AMBER,
+        ][feather];
         for (i, pair) in sections.windows(2).enumerate() {
             let outer = i + 2 == sections.len();
             let a = pair[0];
@@ -280,8 +312,15 @@ impl Glider {
                     let underside = [rear, rim, pearlescent, rear];
                     let c = underside[j - 2];
                     let d = underside[j - 1];
-                    b.gradient([p, q, r], [Vec3::ZERO; 3], [c, d, d]);
-                    b.gradient([p, r, w], [Vec3::ZERO; 3], [c, d, c]);
+                    let flare = 0.13 + 0.37 * self.flash + 0.17 * self.turn.abs();
+                    let reflected = if feather == 3 { GOLD } else { hue };
+                    let eo = mix(d, reflected, flare);
+                    b.gradient([p, q, r], [Vec3::ZERO; 3], [c, d, eo]);
+                    b.gradient(
+                        [p, r, w],
+                        [Vec3::ZERO; 3],
+                        [c, eo, mix(c, reflected, flare)],
+                    );
                 } else {
                     b.face([p, q, r], [n; 3], col);
                     b.face([p, r, w], [n; 3], col);
@@ -313,6 +352,28 @@ impl Glider {
         let tip = point(*sections.last().unwrap(), 0.5, 0.5);
         b.glow(tip, (0.172 + 0.14 * self.spread) * self.size, hue, 0.68);
         b.dot(tip, self.size * 0.029, WHITE);
+        if feather < 3 {
+            // Each panel leaves a short, independently tapered wake. The
+            // outside wing fans further into the stream during a hard turn.
+            let impulse = (0.24 + 0.58 * self.flash + 0.36 * self.thrust - 0.27 * self.turn * s
+                + 0.57 * self.spread)
+                .clamp(0., 1.3);
+            let len = impulse * (0.88 - feather as f32 * 0.113);
+            let aft = self.rot * vec3(s * 0.16, -0.23, 1.) * self.size;
+            let width = self.rot * Vec3::X * self.size * 0.031 * impulse;
+            let end = tip + aft * len;
+            b.gradient(
+                [tip - width, tip + width, end],
+                [Vec3::ZERO; 3],
+                [WHITE, hue, mix(KEEL, hue, 0.62)],
+            );
+            b.glow(
+                tip + aft * len * 0.30,
+                0.23 * self.size,
+                hue,
+                0.31 * impulse,
+            );
+        }
     }
 
     fn wing(self, b: &mut Batch, s: f32) {
@@ -327,7 +388,7 @@ impl Glider {
                 [1.315, 0.065, -0.627, 0.186, 0.096],
                 [1.702, 0.227, -0.258, 0.330, 0.062],
                 [1.934, 0.422, 0.044, 0.390, 0.031],
-                [2.145, 0.631, 0.201, 0.224, 0.005],
+                [2.158, 0.764, 0.184, 0.229, 0.006],
             ],
         );
         self.vane(
@@ -362,7 +423,7 @@ impl Glider {
                 [0.487, 0.149, -0.412, 0.481, 0.048],
                 [0.647, 0.294, -0.054, 0.582, 0.044],
                 [0.813, 0.499, 0.352, 0.789, 0.032],
-                [0.968, 0.787, 0.882, 0.929, 0.006],
+                [1.009, 0.942, 0.850, 0.936, 0.008],
             ],
         );
     }
@@ -372,11 +433,7 @@ impl Glider {
         let opening = 0.24 + 0.019 * self.thrust;
         let power =
             (0.57 + self.thrust * 0.43 + self.turn * s * 0.10 - self.hurt * 0.35).clamp(0.0, 1.0);
-        let ion = mix(
-            if s < 0. { 0x27edff } else { 0x67abff },
-            0xff4458,
-            self.hurt,
-        );
+        let ion = self.light(s);
         self.shell(
             b,
             x,
@@ -409,7 +466,24 @@ impl Glider {
         let k = self.size;
         let pos = |z| self.p(x, JET_Y, z);
         let axis = self.rot * Vec3::Z;
-        b.ring(pos(0.804), axis, 0.219 * k, 0.028 * k, ion);
+        // Polished, rounded intake lips pick up the hue of the current band.
+        b.coated_grid(
+            Surface::Charged,
+            17,
+            5,
+            (0..5).flat_map(|row| {
+                let (v, w) = (row as f32 * PI * 0.25).sin_cos();
+                (0..=16).map(move |j| {
+                    let (y, u) = (j as f32 * TAU / 16.).sin_cos();
+                    let radius = 0.217 + 0.026 * w;
+                    (
+                        self.p(x + u * radius, JET_Y + y * radius, 0.80 + 0.023 * v),
+                        self.rot * vec3(u * w, y * w, v),
+                        mix(KEEL, ion, 0.34 + 0.46 * v),
+                    )
+                })
+            }),
+        );
         b.ring(pos(0.832), axis, 0.124 * k, 0.030 * k, WHITE);
         // A rotating segmented annulus interlocks with the stationary ceramic
         // collar. The visible open gaps make its rotation read at small sizes.
@@ -428,7 +502,22 @@ impl Glider {
         let length = 0.10 + 0.14 * power + 0.043 * (self.time * 68.0 + s).sin();
         b.cone(pos(0.75), pos(JET_Z), 0.122 * k, 0.102 * k, ion);
         b.cone(pos(JET_Z), pos(JET_Z + length), 0.100 * k, 0.006 * k, WHITE);
-        b.glow(pos(0.90), k * 0.29, ion, 0.21 + 0.28 * power);
+        b.glow(
+            pos(0.90),
+            k * (0.29 + 0.12 * self.flash),
+            ion,
+            0.21 + 0.28 * power,
+        );
+        if self.flash > 0.16 {
+            let at = pos(JET_Z + 0.30 + 0.54 * (1. - self.flash));
+            b.ring(
+                at,
+                axis,
+                (0.20 - 0.07 * self.flash) * k,
+                0.026 * k * self.flash,
+                ion,
+            );
+        }
         b.glow(pos(0.97), k * 0.16, ICE, 0.52);
     }
 

@@ -9,7 +9,7 @@ Pick any of **147 full songs** on any of **four planets**. That’s **588 ways t
 On Home, press **Left / Right** or **L1 / R1** to choose a game. Press **A** to open Songs.
 
 - **Rhythm Battle** — Outscore the computer. The four lanes use L1, Left, A and R1. Hit paired notes together.
-- **Matter Run** — Switch between ice, water, vapor and plasma. Press A on the beat to clear each gate.
+- **Matter Run** — Try all four forms with the D-pad in the guide. Smash walls as an ice block, slide under pipes as a water drop, leap as a vapor cloud or discharge as a plasma orb. Each run starts as water. Press A to act on the beat.
 - **Spectrum Slide** — Steer left and right to collect stars and slip through gaps in the gates.
 - **Penguin Party** — Step with L1 and R1, flap with Left and clap with A. Land your moves to bring more penguins onto the ice.
 
@@ -22,6 +22,10 @@ One to five stars compare songs within your current game. The rating takes accou
 On Home and Songs, the selected track starts automatically after you switch. **X** plays, pauses or resumes the full song. Each planet remembers your last pick and keeps a best score for each song.
 
 Press **Start** in Songs to play immediately, **A** for the guide or **B** to return Home. In the guide, **A** plays, **Y** shows a demo and **B** returns to Songs. Demos leave your scores untouched. During play, press **Start** to pause or resume.
+
+## Try the controls
+
+Press A on a song to see its guide. In Rhythm Battle and Penguin Party, X toggles practice with the selected track. Try L1, Left, A and R1. Start begins a fresh run. Practice leaves your scores untouched. Try banking left or right in Spectrum Slide and switching shapes in Matter Run.
 
 ## Lanterns
 

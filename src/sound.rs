@@ -820,9 +820,15 @@ impl Audio {
         }
     }
     pub fn sfx(&self, id: u8) {
+        self.play_voice(self.track, id);
+    }
+    pub fn guide_hit(&self, track: Track, lane: usize) {
+        self.play_voice(track, lane as u8);
+    }
+    fn play_voice(&self, track: Track, id: u8) {
         let mut m = bus();
         let slot = m.slot;
-        m.sfx[slot] = Some((self.track as usize * 15 + (id as usize).min(14), 0));
+        m.sfx[slot] = Some((track as usize * 15 + (id as usize).min(14), 0));
         m.slot = (slot + 1) % m.sfx.len();
     }
     fn pump(&mut self) -> Result<(), String> {

@@ -3,7 +3,32 @@ use super::*;
 
 const SPACING: f32 = 6.15;
 const DEPTH: f32 = 8.0 * SPACING;
-const NIGHT: u32 = 0x151442;
+const NIGHT: u32 = 0x0d1234;
+// Illustrative wavelengths. The higher the frequency, the more crests are
+// visible along one arch. The rising density is independent of song tempo.
+const WAVES: [(usize, f32); 7] = [
+    (3, 0.436),
+    (5, 0.347),
+    (8, 0.298),
+    (12, 0.231),
+    (18, 0.190),
+    (26, 0.144),
+    (40, 0.103),
+];
+const SHADOW: [u32; 7] = [
+    0x36103e, 0x351437, 0x461029, 0x191448, 0x241059, 0x072454, 0x073044,
+];
+
+fn rainbow(u: f32) -> u32 {
+    let x = u.rem_euclid(1.) * 7.0;
+    let i = x as usize;
+    mix(SPECTRUM[i % 7], SPECTRUM[(i + 1) % 7], x.fract())
+}
+
+fn gradient(b: &mut Batch, [a, p, q, d]: [Vec3; 4], [ca, cp, cq, cd]: [u32; 4]) {
+    b.gradient([a, p, q], [Vec3::ZERO; 3], [ca, cp, cq]);
+    b.gradient([a, q, d], [Vec3::ZERO; 3], [ca, cq, cd]);
+}
 
 pub(super) struct Field {
     roll: f32,
@@ -60,11 +85,11 @@ impl Field {
         b.camera(
             eye,
             target,
-            65.0 + 2.2 * self.speed - 1.6 * run.impact - 0.7 * f.pulse + 3.0 * self.end,
+            65.0 + 3.1 * self.speed - 2.05 * run.impact - 1.05 * f.pulse + 3.0 * self.end,
         );
         b.sky(
-            mix(0x130934, 0x432581, self.open),
-            mix(0x2363b5, 0xe559a0, self.open),
+            mix(0x050522, 0x281658, self.open),
+            mix(0x111949, 0x8b387c, self.open),
         );
         orbit::draw(b, self.cue, self.night, self.end);
         self.space(b, f);
@@ -88,15 +113,17 @@ impl Field {
             let lift = smooth(1.0 - d / 6.8);
             let radius = ORBIT + 0.22 - 1.51 * lift;
             let p = self.axis(d) + radial(lane) * radius;
-            if first {
-                self.aim(b, lane, p, game, tint, gate);
+            let aligned = delta(game.steering.lane, note.lane as f32).abs()
+                <= if gate { GAP - 0.2 } else { 0.55 };
+            if first && !aligned {
+                self.aim(b, lane, p, game, tint);
             }
             let half = if note.flags & HALF != 0 { 0.78 } else { 1.0 };
             let size = half
                 * (if first { 0.408 } else { 0.344 })
-                * (1.0 + 0.090 * f.pulse)
+                * (1.0 + 0.18 * f.pulse)
                 * smooth((3.05 - ahead) / 0.45);
-            crystal(b, p, size, tint, f.t + i as f32, first);
+            crystal(b, p, size, tint, f.t + i as f32, first, aligned);
         }
         for c in game.contacts.iter().flatten() {
             let age = f.t - c.when;
@@ -121,9 +148,19 @@ impl Field {
         if light > 0.02 {
             let core = self.axis(DEPTH + 2.0) + Vec3::Y * (0.75);
             let radius = (0.98 + 0.09 * f.pulse + 0.23 * self.open) * light;
-            b.glow(self.axis(24.0), 9.5, 0x1c5eff, 0.27 * light);
-            b.glow(core, 10.0 + 4.0 * self.open, 0x3972ff, 0.54 * light);
-            b.glow(core, radius * 3.8, 0xff5ddd, 0.67 * light);
+            let hue = if self.band == 3 {
+                0x48dbff
+            } else {
+                BANDS[self.band]
+            };
+            b.glow(self.axis(24.0), 7.8, mix(0x184bfd, hue, 0.34), 0.22 * light);
+            b.glow(
+                core,
+                11.0 + 3.0 * self.open,
+                mix(0x2762ff, hue, 0.54),
+                0.47 * light,
+            );
+            b.glow(core, radius * 3.8, hue, (0.48 + 0.24 * f.pulse) * light);
             b.ball(core, Vec3::splat(radius), 0xffba66);
             b.ring(core, vec3(-0.26, 1.0, 0.29), radius * 1.86, 0.26, 0xffdf9e);
             b.ring(core, vec3(-0.26, 1.0, 0.29), radius * 2.21, 0.095, ICE);
@@ -154,17 +191,24 @@ impl Field {
             let length = (1. - 0.82 * self.end)
                 * (0.42 + 0.38 * f.pulse + 1.29 * self.speed)
                 * (1.0 + 0.6 * (a * 0.888).fract());
-            let hue = if i % 3 == 0 { 0xffacd8 } else { 0x8fcfff };
+            let hue = if self.band == 3 {
+                SPECTRUM[i % 7]
+            } else {
+                mix(
+                    BANDS[self.band],
+                    if i % 3 == 0 { 0xffb3f4 } else { ICE },
+                    0.45,
+                )
+            };
             let color = mix(
                 NIGHT,
                 hue,
                 (if i < 60 { 0.67 } else { 0.94 }) * (1. - 0.55 * self.night),
             );
-            b.tri(
-                p - tangent * w,
-                p + tangent * w,
-                p - Vec3::Z * length,
-                color,
+            b.gradient(
+                [p - tangent * w, p + tangent * w, p - Vec3::Z * length],
+                [Vec3::ZERO; 3],
+                [mix(color, WHITE, 0.28), color, mix(color, NIGHT, 0.83)],
             );
             if i >= 60 && i % 4 == 1 {
                 sparkle(b, p, 0.085 + w, WHITE, 0.1);
@@ -178,11 +222,7 @@ impl Field {
     fn hull(&self, b: &mut Batch, f: &Frame, run: &Run) {
         let spin = self.roll + 0.5;
         let dirs: [Vec3; 16] = std::array::from_fn(|j| radial(j as f32 - spin));
-        // Every arch shares the same angular samples. Only the wave
-        // amplitude and the longitudinal position depend on the section.
-        let spokes: [Vec3; 49] =
-            std::array::from_fn(|i| radial(i as f32 / 48.0 * 16.0 - self.roll));
-        let sky = mix(0x26245f, 0x251644, self.open);
+        let sky = mix(0x10113f, 0x210c41, self.open);
         let offset = f.beat.floor() as i32;
         for k in (offset - 1)..=(offset + 7) {
             let d = (k as f32 - f.beat) * SPACING;
@@ -192,7 +232,19 @@ impl Field {
             let near = self.axis(d);
             let far = self.axis(d + SPACING);
             let focus = 1.0 - smooth((d + 1.0) / DEPTH);
-            let hue_index = ((k / 4).rem_euclid(7)) as usize;
+            // Sample the band at the arch's beat. New wavelengths travel
+            // toward the glider rather than changing the entire tube at once.
+            let cue = f
+                .song
+                .beats
+                .get(k.max(0) as usize)
+                .map_or(self.cue, |&time| {
+                    Frame { t: time, ..*f }.cue(SCORE_DURATION)
+                });
+            let band = band(cue);
+            let flash = run.hurt * smooth(1. - d.abs() / 9.);
+            let local = mix(SHADOW[band], 0x7e1234, flash * 0.60);
+            let primary = if band == 3 { ICE } else { BANDS[band] };
             let energy = 0.28 + 0.62 * focus + 0.09 * f.pulse;
             let rush = smooth(1.0 - d.abs() / 8.0) * (run.impact + 0.30 * f.pulse);
             let vanish = smooth((self.cue + d / 13.1 - 147.54) / 1.65);
@@ -222,49 +274,61 @@ impl Field {
                 }
                 let gap = gap + (0.49 - gap) * self.night;
                 let width = 1. - self.night;
-                let tint = if self.band == 3 {
-                    SPECTRUM[(j + hue_index) % 7]
-                } else if j % 4 < 2 {
-                    BANDS[self.band]
+                let tint = if band == 3 {
+                    rainbow(j as f32 / 16. + 0.13)
+                } else if j % 4 == 0 {
+                    mix(primary, ICE, 0.65)
                 } else {
-                    [0x51dafa, 0xa161ff][(j / 4) % 2]
+                    primary
                 };
-                let shade = if (j + k.rem_euclid(2) as usize).is_multiple_of(2) {
-                    0x141949
-                } else {
-                    0x232561
-                };
-                let shade = mix(shade, tint, 0.046 + 0.125 * rush);
-                let panel = mix(sky, shade, 0.25 + 0.75 * focus);
-                let edge = mix(panel, tint, 0.24 + 0.08 * self.speed);
-                let lamp = mix(panel, tint, energy * (0.69 + rush * 0.25));
-                // Recessed plates, separate from the inset light rails. The
-                // bridge slides them apart to expose the surrounding stars.
-                b.quad(
-                    point(gap, 0.014, rim),
-                    point(1.0 - gap, 0.014, rim),
-                    point(1.0 - gap, 0.977, rim),
-                    point(gap, 0.977, rim),
-                    panel,
+                let tint = mix(tint, RED, flash);
+                let floor = mix(sky, local, focus);
+                let panel = mix(floor, tint, 0.038 + 0.09 * rush);
+                let edge = mix(floor, tint, 0.22 + 0.09 * self.speed);
+                let lamp = mix(floor, tint, energy * (0.64 + rush * 0.29));
+                // Deeply recessed channels. A bright beveled rail on the lit
+                // side reflects along the edges of the adjacent metal tile.
+                let a = point(gap, 0.014, rim);
+                let h = point(gap, 0.977, rim);
+                let c = point(1. - gap, 0.977, rim);
+                let e = point(1. - gap, 0.014, rim);
+                gradient(
+                    b,
+                    [a, e, c, h],
+                    [
+                        mix(panel, tint, 0.19 * focus),
+                        mix(panel, 0x040928, 0.46),
+                        mix(panel, 0x030721, 0.64),
+                        panel,
+                    ],
                 );
-                b.quad(
-                    point(gap, 0.014, rim),
-                    point(gap, 0.977, rim),
-                    point(gap + 0.056 * width, 0.942, rim - 0.093),
-                    point(gap + 0.056 * width, 0.051, rim - 0.093),
-                    edge,
+                let u = point(gap + 0.053 * width, 0.927, rim - 0.112);
+                let v = point(gap + 0.053 * width, 0.049, rim - 0.112);
+                gradient(b, [a, h, u, v], [edge, panel, edge, lamp]);
+                gradient(
+                    b,
+                    [
+                        v,
+                        u,
+                        point(gap + 0.084 * width, 0.884, rim - 0.112),
+                        point(gap + 0.084 * width, 0.095, rim - 0.112),
+                    ],
+                    [mix(lamp, WHITE, 0.38 * focus), edge, edge, lamp],
                 );
-                b.quad(
-                    point(gap + 0.056 * width, 0.051, rim - 0.093),
-                    point(gap + 0.056 * width, 0.942, rim - 0.093),
-                    point(gap + 0.087 * width, 0.902, rim - 0.094),
-                    point(gap + 0.087 * width, 0.101, rim - 0.094),
-                    lamp,
-                );
-
                 if d < 21.0 && self.night < 0.47 && vanish < 0.69 {
                     let wide = (0.38 - gap) * 0.74;
                     for sign in [-1.0, 1.0] {
+                        if j % 2 != 0 {
+                            let u = 0.54 + sign * 0.18;
+                            b.quad(
+                                point(u, 0.24, rim - 0.038),
+                                point(u, 0.58, rim - 0.038),
+                                point(u + 0.022, 0.51, rim - 0.038),
+                                point(u + 0.022, 0.20, rim - 0.038),
+                                edge,
+                            );
+                            continue;
+                        }
                         b.quad(
                             point(0.50, 0.70, rim - 0.035),
                             point(0.5 + wide * sign, 0.626, rim - 0.035),
@@ -289,68 +353,86 @@ impl Field {
             if d < -3.8 {
                 continue;
             }
-            // Frequency rises along the spectrum, shortening the distance
-            // between crests on an arch with a constant circumference.
-            let count = 3.0 + self.band as f32;
-            let bright = if k.rem_euclid(4) == 2 { 1.0 } else { 0.64 };
-            let point = |i: i32| {
-                let u = i as f32 / 48.0;
-                let wave = (u * TAU * count + k as f32 * 0.53 - self.phase * 3.0).sin();
-                let n = spokes[i as usize];
-                (
-                    n,
-                    near + n
-                        * (3.865 + 0.38 * self.open + 3.8 * peel + wave * (0.13 + 0.090 * f.pulse)),
-                )
-            };
-            let mut a = point(0);
-            for i in 1..=48 {
-                let e = point(i);
-                let tint = if self.band == 3 {
-                    SPECTRUM[((i - 1) * 7 / 48) as usize]
-                } else {
-                    BANDS[self.band]
-                };
-                let color = mix(
-                    mix(NIGHT, tint, (0.42 + 0.56 * focus + rush * 0.16) * bright),
-                    0x425999,
+            let (count, amplitude) = WAVES[band];
+            let near_wave = 1. - smooth((d - 6.) / 12.);
+            let subdivisions = if d < 18. { (count * 4).max(48) } else { 48 };
+            let base = 3.54 + 0.37 * self.open + 3.8 * peel + self.night * 0.54;
+            let width = (0.080 + 0.042 * rush + 0.027 * f.pulse) * (1. - self.night * 0.75);
+            let amplitude = amplitude * near_wave * (0.83 + 0.30 * f.pulse + 0.22 * rush);
+            let bright = if k.rem_euclid(2) == 0 { 1. } else { 0.77 };
+            // In the distance the profile is narrower than a pixel. Only
+            // carry the two inner vertices there and in the quiet bridge.
+            let cols = if d > 13.0 || self.night > 0.92 { 2 } else { 4 };
+            let travel = TAU / subdivisions as f32;
+            let angle = 0.78 * k as f32 + 1.66 * f.t;
+            let (sin, cos) = travel.sin_cos();
+            let (ds, dc) = (travel * count as f32).sin_cos();
+            let mut spoke = radial(-self.roll);
+            let (mut y, mut x) = angle.sin_cos();
+            let halo = d < 20. && self.night < 0.51 && bright > 0.9;
+            let mut lights = [(Vec3::ZERO, 0u32); 8];
+            // Advance both angles by recurrence. Four vertices across the
+            // profile provide a soft inner rim, hot centre and colored falloff.
+            let arch = (0..=subdivisions).flat_map(|i| {
+                let u = i as f32 / subdivisions as f32;
+                let n = spoke;
+                let p = near + n * (base + y * amplitude);
+                let tint = if band == 3 { rainbow(u + 0.1) } else { primary };
+                let c = mix(
+                    mix(NIGHT, tint, (0.28 + 0.57 * focus + 0.15 * rush) * bright),
+                    0x395680,
                     self.night,
                 );
-                let width = (0.047 + bright * 0.029 + rush * 0.020) * (1. - 0.67 * self.night);
-                b.quad(a.1, e.1, e.1 + e.0 * width, a.1 + a.0 * width, color);
-                if k.rem_euclid(2) == 0 && self.night < 0.76 {
-                    let t = Vec3::Z * (0.13 + 0.10 * bright);
-                    b.quad(a.1, e.1, e.1 - t, a.1 - t, mix(color, NIGHT, 0.50));
-                    if i % 6 == 0 && d < 24.0 {
-                        let p = e.1 + t * 0.12;
-                        b.glow(p, 0.68, tint, 0.33 * bright + 0.14 * rush);
-                        sparkle(b, p, 0.087, mix(tint, WHITE, 0.66), i as f32 * 0.131);
-                    }
+                let c = mix(c, RED, flash);
+                let core = mix(c, WHITE, focus * (0.26 + 0.27 * rush) * (1. - self.night));
+                if halo && i % subdivisions.div_ceil(8) == 0 && i < subdivisions {
+                    lights[i / subdivisions.div_ceil(8)] = (p, tint);
                 }
-                a = e;
+                spoke = spoke * cos + vec3(-spoke.y, spoke.x, 0.) * sin;
+                (x, y) = (x * dc - y * ds, y * dc + x * ds);
+                let rim = n * width * if cols == 2 { 2.56 } else { 1. };
+                [
+                    (p - rim * 0.48, Vec3::ZERO, mix(c, NIGHT, 0.53)),
+                    (p, Vec3::ZERO, core),
+                    (p + rim * 0.45, Vec3::ZERO, c),
+                    (
+                        p + rim * 1.87 - Vec3::Z * 0.125,
+                        Vec3::ZERO,
+                        mix(local, c, 0.21),
+                    ),
+                ]
+                .into_iter()
+                .take(cols)
+            });
+            b.grid(cols, subdivisions + 1, arch);
+            if halo {
+                for (p, tint) in lights {
+                    b.glow(p + Vec3::Z * 0.043, 0.72, tint, 0.40 + 0.13 * rush);
+                }
             }
         }
     }
 
-    fn aim(&self, b: &mut Batch, lane: f32, p: Vec3, game: &Game, color: u32, gate: bool) {
+    fn aim(&self, b: &mut Batch, lane: f32, p: Vec3, game: &Game, color: u32) {
         let n = radial(lane);
         let x = vec3(-n.y, n.x, 0.0);
         let mark = self.axis(0.0) + n * 2.89;
         let catch = delta(game.steering.lane - self.roll, lane).abs();
-        if catch <= if gate { GAP - 0.2 } else { 0.55 } {
-            return;
-        }
         for i in 0..7 {
             let a = i as f32 / 7.0;
             let start = mark.lerp(p, a);
-            let end = mark.lerp(p, a + 0.086);
-            let w = x * 0.024;
+            let end = mark.lerp(p, a + 0.083);
+            let w = x * (0.032 + 0.010 * (self.phase * 40. + a * TAU).sin());
             b.quad(
                 start - w,
                 end - w,
                 end + w,
                 start + w,
-                mix(NIGHT, color, 0.69),
+                mix(
+                    color,
+                    WHITE,
+                    (self.phase * 40. + a * TAU).sin().max(0.) * 0.83,
+                ),
             );
         }
         if catch > 1.30 {
@@ -382,7 +464,9 @@ impl Field {
         for i in 0..18 {
             let a = (i as f32 + 0.04) / 18.0;
             let c = (i as f32 + 0.96) / 18.0;
-            let shade = mix(0x290e39, color, if i % 2 == 0 { 0.19 } else { 0.32 });
+            let shade = mix(0x130e32, color, if i % 2 == 0 { 0.15 } else { 0.22 });
+            let lip = mix(color, WHITE, brightness * 0.48);
+            let outer = mix(shade, color, 0.32);
             b.quad(
                 at(a, 1.77, -0.22),
                 at(c, 1.77, -0.22),
@@ -390,20 +474,34 @@ impl Field {
                 at(a, 1.77, 0.0),
                 color,
             );
-            b.quad(
-                at(a, 1.77, 0.0),
-                at(c, 1.77, 0.0),
-                at(c, 4.37, 0.0),
-                at(a, 4.37, 0.0),
-                shade,
+            gradient(
+                b,
+                [
+                    at(a, 1.77, 0.),
+                    at(c, 1.77, 0.),
+                    at(c, 4.37, 0.),
+                    at(a, 4.37, 0.),
+                ],
+                [outer, shade, outer, shade],
             );
-            b.quad(
-                at(a, 1.77, 0.01),
-                at(c, 1.77, 0.01),
-                at(c, 1.91, 0.01),
-                at(a, 1.91, 0.01),
-                color,
+            gradient(
+                b,
+                [
+                    at(a, 1.77, 0.01),
+                    at(c, 1.77, 0.01),
+                    at(c, 1.97, 0.01),
+                    at(a, 1.97, 0.01),
+                ],
+                [lip, lip, color, color],
             );
+            if i % 3 == 0 {
+                b.glow(
+                    at((a + c) * 0.5, 1.83, 0.04),
+                    0.62,
+                    color,
+                    0.61 * brightness,
+                );
+            }
             b.quad(
                 at(a, 3.66, 0.01),
                 at(c, 3.66, 0.01),
@@ -418,7 +516,14 @@ impl Field {
                     at(tail, r, 0.04),
                     at(tail, 0.64 * r + 0.36 * 2.70, 0.04),
                     at(0.62 * tip + 0.38 * tail, 2.70, 0.04),
-                    mix(shade, color, 0.77 + 0.23 * pulse),
+                    mix(
+                        color,
+                        lip,
+                        ((i as f32 - 8.5).abs() * 0.77 - self.phase * 28.)
+                            .sin()
+                            .max(0.)
+                            * (0.41 + 0.36 * pulse),
+                    ),
                 );
             }
         }
@@ -440,7 +545,15 @@ impl Field {
 
     pub fn trails(&self, b: &mut Batch, game: &Game, f: &Frame, craft: pilot::Glider) {
         for (s, source) in [-1., 1.].into_iter().zip(craft.outlets()) {
-            let ion = if s < 0. { 0x09a5ff } else { 0x9b50ff };
+            let ion = mix(
+                mix(
+                    if s < 0. { 0x1571fb } else { 0x954bff },
+                    craft.jets[(s > 0.) as usize],
+                    0.64 + 0.29 * craft.flash,
+                ),
+                RED,
+                craft.hurt,
+            );
             let edge = |sample: Trace| {
                 let t = ((f.t - sample.time) / 0.19).clamp(0., 1.);
                 let turn = Quat::from_rotation_z((sample.lane - game.steering.lane) * STEP);
@@ -449,7 +562,11 @@ impl Field {
                 let direction = (craft.rot * Vec3::Z).lerp(Vec3::Z, t * 0.67);
                 let at = turn * (source + direction * t * (2.4 + self.speed))
                     + vec3(s * 0.27, -0.70, 0.) * t * t;
-                let radius = (0.091 + 0.034 * craft.thrust) * (1. - t).sqrt();
+                let flare = 0.087 + 0.033 * craft.thrust + 0.040 * craft.flash;
+                let radius = flare
+                    * (1. - t).sqrt()
+                    * (1.0 - 0.34 * craft.hurt)
+                    * (1. - 0.16 * s * craft.turn + 0.055 * (f.t * 31. - t * 17.).sin());
                 (at, radius, t)
             };
             let mut a = edge(game.traces[0]);
@@ -465,7 +582,7 @@ impl Field {
                 for side in [-1., 1.] {
                     let p = a.0 + dir * a.1 * side;
                     let q = c.0 + next * c.1 * side;
-                    let bright = |t| mix(0xffffff, ion, 0.68 * t);
+                    let bright = |t| mix(0xfffedc, ion, 0.71 * t);
                     let dim = |t| mix(ion, 0x251771, 0.50 * t);
                     b.gradient(
                         [a.0, p, q],
@@ -526,6 +643,22 @@ impl Field {
             }
         }
         b.glow(pos, 1.88 * force, c.color, 0.72 * (1.0 - u).powi(3));
+        if c.perfect && u < 0.50 {
+            // A brief flash of separated colors leaves the next star clear.
+            for (i, &color) in SPECTRUM.iter().enumerate() {
+                let dir = radial(i as f32 * 16. / 7. + 0.54 * u);
+                let v = vec3(-dir.y, dir.x, 0.);
+                let tip = pos + dir * radius * 1.12;
+                let w = (1. - u * 2.) * 0.092 * force;
+                let col = if c.gate { MINT } else { color };
+                let tail = dir * 0.47 * (1. - u);
+                b.gradient(
+                    [tip - v * w, tip + v * w, tip + tail],
+                    [Vec3::ZERO; 3],
+                    [WHITE, col, col],
+                );
+            }
+        }
         let count = if c.gate {
             23
         } else if c.perfect {
@@ -562,32 +695,55 @@ fn sparkle(b: &mut Batch, p: Vec3, size: f32, color: u32, angle: f32) {
     b.quad(p - z, p + a * 0.24, p + z, p - a * 0.24, color);
 }
 
-/// The gold four-point prism is the same shape as the pilot's crest. Its rim
-/// picks up the current wave band. Half beats use a smaller copy.
-fn crystal(b: &mut Batch, p: Vec3, size: f32, color: u32, t: f32, first: bool) {
+/// A rotating, double-ended prism catches the approaching arch's color.
+/// Keep a warm central glint to distinguish the pickups from wall lights.
+fn crystal(b: &mut Batch, p: Vec3, size: f32, color: u32, t: f32, first: bool, aligned: bool) {
+    if size < 0.004 {
+        return;
+    }
     let z = Vec3::Z * size;
-    let roll = 0.24 * (t * 5.1).sin();
-    let point = |i: i32| {
-        let a = roll + (PI / 4.0) * i as f32;
-        let (x, y) = a.sin_cos();
-        p + vec3(x, y, 0.0) * size * (if i % 2 == 0 { 1.04 } else { 0.43 })
-    };
+    let roll = 0.34 * (t * 4.1).sin();
+    let tilt = Quat::from_rotation_z(roll) * Quat::from_rotation_y(0.48 * (t * 3.5).sin());
+    let vertices: [Vec3; 8] = std::array::from_fn(|i| {
+        let (x, y) = (PI * 0.25 * i as f32).sin_cos();
+        p + tilt * vec3(x, y, 0.) * size * if i % 2 == 0 { 1.06 } else { 0.48 }
+    });
     b.glow(
         p - z * 0.12,
-        size * 2.68,
+        size * 2.63,
         color,
-        if first { 0.88 } else { 0.48 },
+        if first { 0.81 } else { 0.46 },
     );
     if first {
-        b.ring(p - z * 0.14, Vec3::Z, size * 1.23, 0.25 * size, INK);
-        b.ring(p - z * 0.12, Vec3::Z, size * 1.23, 0.11 * size, color);
+        let rim = if aligned { MINT } else { GOLD };
+        b.ring(p - z * 0.20, Vec3::Z, size * 1.28, size * 0.30, INK);
+        b.ring(p - z * 0.17, Vec3::Z, size * 1.28, size * 0.112, rim);
+        for s in [-1., 1.] {
+            let dx = vec3(s, 0., 0.) * size;
+            let dy = Vec3::Y * size * 0.21;
+            let tick = p + dx
+                * (if aligned {
+                    1.49
+                } else {
+                    1.69 + 0.12 * (t * 12.).sin()
+                });
+            b.tri(tick - dy, tick + dy, tick - dx * 0.27, rim);
+        }
     }
+    let tip = p + tilt * z * 0.54;
     for i in 0..8 {
-        let (a, c) = (point(i), point(i + 1));
-        let shade = if i % 2 == 0 { GOLD } else { 0xfffbae };
-        b.tri(p + z * 0.32, a, c, shade);
-        b.tri(p - z * 0.39, a, c, 0xff8034);
+        let a = vertices[i];
+        let h = vertices[(i + 1) % 8];
+        let light = ((i as f32 * PI * 0.25 + t * 4.).sin() * 0.5 + 0.5).powi(3);
+        let facet = mix(color, GOLD, if i % 2 == 0 { 0.69 } else { 0.20 });
+        let glint = mix(facet, WHITE, light * 0.85);
+        b.gradient(
+            [tip, a, h],
+            [Vec3::ZERO; 3],
+            [WHITE, glint, if i % 2 == 0 { GOLD } else { color }],
+        );
+        b.tri(p - tilt * z * 0.50, a, h, mix(INK, color, 0.78));
     }
-    sparkle(b, p + z * 0.336, size * 0.51, 0xffffff, roll);
-    b.glow(p + z * 0.38, size * 0.89, WHITE, 0.43);
+    sparkle(b, tip + z * 0.01, size * 0.50, 0xffffff, roll);
+    b.glow(tip + z * 0.04, size * 0.81, WHITE, 0.38);
 }
