@@ -1,10 +1,30 @@
 //! Floating laboratory. All scenery scrolling is in world units.
 use super::*;
 
+const TILE: f32 = 3.75;
 const PEARL: u32 = 0xf3f7ff;
 const FOAM: u32 = 0xd8f3ff;
 const COPPER: u32 = 0xff9744;
 const SEA: u32 = 0x1483ba;
+
+#[derive(Clone, Copy)]
+struct Atmosphere {
+    dusk: f32,
+    sunrise: f32,
+    escape: f32,
+}
+impl Atmosphere {
+    fn at(t: f32) -> Self {
+        Self {
+            dusk: smooth((t - 70.82) / 3.46) * (1. - smooth((t - 83.47) / 3.08)),
+            sunrise: smooth((t - 116.83) / 1.53),
+            escape: smooth((t - 115.14) / 2.94),
+        }
+    }
+    fn paint(self, day: u32, night: u32, sun: u32) -> u32 {
+        mix(mix(day, night, self.dusk), sun, self.sunrise)
+    }
+}
 
 pub(super) struct Track {
     distance: f32,
@@ -13,13 +33,16 @@ pub(super) struct Track {
     hit: f32,
     hurt: f32,
     wave: f32,
+    sky: Atmosphere,
 }
 
 impl Track {
     pub(super) fn new(distance: f32, pace: f32, f: &Frame, run: &Run) -> Self {
+        let sky = Atmosphere::at(f.t);
         Self {
+            sky,
             distance,
-            bend: (distance * 0.0176).sin() + 0.18 * (f.t * 0.716).sin(),
+            bend: ((distance * 0.0176).sin() + 0.18 * (f.t * 0.716).sin()) * (1. - sky.escape),
             pace,
             hit: run.impact,
             hurt: run.hurt,
@@ -32,49 +55,103 @@ impl Track {
         vec3(self.bend * v * v / (135. + v * 2.1), v * v * 0.00068, -d)
     }
 
-    pub(super) fn draw(&self, b: &mut Batch, f: &Frame) {
+    pub(super) fn draw(&self, b: &mut Batch, f: &Frame, lift: f32) {
         let t = f.t;
         let push = self.hit * (self.hit * PI).sin();
         let jolt = self.hurt * (t * 61.).sin() + 0.39 * push * (83. * t).sin();
-        let y = 4.32 - 0.60 * self.pace + 0.08 * jolt + 0.144 * push;
-        let z = 7.54 - 0.62 * self.pace - 0.45 * push + self.hurt * 0.29;
-        let lens = 47.3 + self.pace * 5.5 - 1.02 * push;
-        let eye = vec3(0.295 * (t * 0.93).sin() + 0.161 * jolt, y, z);
-        let angle = (y / z).atan() - (0.64 * (lens * PI / 360.).tan()).atan();
-        let at = vec3(-0.145 * self.bend, y - angle.tan() * (z + 4.), -4.);
+        let dawn = self.sky.sunrise;
+        let pair = 1. - smooth((t - 6.026) / 2.23) + dawn;
+        let breathe = smooth((t - 117.54) / 3.83);
+        let y = 4.05 - 0.58 * self.pace + 0.08 * jolt + 0.144 * push - 0.46 * dawn;
+        let z = 7.41 - 0.68 * self.pace - 0.4 * push + self.hurt * 0.27 + 1.72 * breathe;
+        let lens = 47.6 + self.pace * 5.1 - 1.07 * push - 4.2 * breathe;
+        let side = (1.213 + 0.284 * (t * 0.731).sin()) * (1. - pair * 0.862);
+        let eye = vec3(side + 0.107 * jolt, y, z);
+        let angle = (y / z).atan()
+            - ((0.647 - 0.079 * breathe + 0.051 * lift) * (lens * PI / 360.).tan()).atan();
+        let at = vec3(
+            -0.161 * self.bend - 0.173 * side,
+            y - angle.tan() * (z + 4.),
+            -4.,
+        );
         b.camera(eye, at, lens);
         let peach = (t / 13.7).sin().max(0.);
         b.sky(
-            mix(0x1699f3, 0x476ee5, peach),
-            mix(0xd0fffc, 0xffdfbb, peach),
+            self.sky
+                .paint(mix(0x1699f3, 0x476ee5, peach), 0x161646, 0xc7658b),
+            self.sky
+                .paint(mix(0xd0fffc, 0xffdfbb, peach), 0x937ba7, 0xffdf91),
         );
-        skyline(b, self.distance, self.bend);
+        self.sky.draw(b, t, self.distance, self.bend);
         self.road(b, f.pulse);
         self.laboratory(b, t);
         self.streaks(b);
     }
 
+    fn paint(&self, color: u32, d: f32) -> u32 {
+        let fog = smooth((d - 22.) / 39.);
+        let haze = self.sky.paint(FOAM, 0x725295, 0xffedb4);
+        mix(
+            self.sky.paint(
+                color,
+                mix(color, 0x191b4d, 0.461),
+                mix(color, 0x8a5466, 0.288),
+            ),
+            haze,
+            fog,
+        )
+    }
+
+    fn lane(&self, d: f32, even: bool) -> (u32, u32) {
+        let energy = smooth(1. - (self.wave - d).abs() / 5.3);
+        let deck = if even { 0x304488 } else { 0x354c94 };
+        let scatter = 0.39 + 0.111 * (d * 1.93).sin() + 0.39 * smooth((d - 1.) / 23.);
+        let middle = mix(
+            self.paint(mix(deck, 0x5897f4, energy * 0.67), d),
+            0xffc46c,
+            self.sky.sunrise * scatter,
+        );
+        let edge = mix(
+            self.paint(mix(0x283771, 0x24dfea, energy * 0.83), d),
+            0x94525c,
+            self.sky.sunrise * 0.33,
+        );
+        (middle, edge)
+    }
+
+    // Shadow rims blend into the exact deck gradient under each foot,
+    // including the golden path reflected at the end of the race.
+    pub(super) fn floor_color(&self, p: Vec3) -> u32 {
+        let tile = ((self.distance - p.z) / TILE).floor();
+        let (a, b) = self.lane(
+            tile * TILE - self.distance,
+            (tile as i32).rem_euclid(2) == 0,
+        );
+        mix(a, b, p.x.abs() / 1.69)
+    }
+
     fn road(&self, b: &mut Batch, pulse: f32) {
-        let step = 3.75;
+        let step = TILE;
         let tick = (self.distance / step).floor() as i32;
         let shift = self.distance.rem_euclid(step);
         for j in -2..21 {
             let d = j as f32 * step - shift;
             let a = self.at(d);
             let c = self.at(d + step);
-            let fog = smooth((d - 22.) / 39.);
-            let tone = |color| mix(color, FOAM, fog);
+            let tone = |color| self.paint(color, d);
             let even = (j + tick).rem_euclid(2) == 0;
             let energy = smooth(1. - (self.wave - d).abs() / 5.3);
-            let deck = if even { 0x304488 } else { 0x354c94 };
-            let glow = mix(mix(0x42e9ff, WHITE, energy), 0xff4566, self.hurt);
+            let (middle, edge) = self.lane(d, even);
+            let glow = mix(
+                mix(self.sky.paint(0x42e9ff, 0x7b68ff, 0xffd87c), WHITE, energy),
+                0xff4566,
+                self.hurt,
+            );
             let strip = |b: &mut Batch, l: Vec3, r: Vec3, color| {
                 b.quad(a + l, a + r, c + r, c + l, tone(color));
             };
             for s in [-1., 1.] {
                 let lane = Vec3::X * (1.69 * s);
-                let middle = tone(mix(deck, 0x5897f4, energy * 0.67));
-                let edge = tone(mix(0x283771, 0x24dfea, energy * 0.83));
                 b.gradient(
                     [a, a + lane, c + lane],
                     [Vec3::ZERO; 3],
@@ -164,7 +241,9 @@ impl Track {
             let tick = (travel / step).floor() as i32;
             for i in 0..4 {
                 let d = i as f32 * step - travel.rem_euclid(step);
-                if d < -3. {
+                // Stop placing new lab stations past the final gate, so
+                // the remaining equipment streams naturally out of view.
+                if d < -3. || t + d / (8. + 18. * self.pace) > 116.64 {
                     continue;
                 }
                 let j = (i + tick + side * 2).rem_euclid(4);
@@ -176,9 +255,13 @@ impl Track {
                     );
                 let detail = d < 29.;
                 let liquid = [0x2ed0cc, 0x458dff, 0xff8b35, 0xd75bff];
-                let color = liquid[((i + tick + side + (i + tick) / 4).rem_euclid(4)) as usize];
-                b.cone(p - Vec3::Y * 1.9, p, 0.68, 2.55, SEA);
-                b.cone(p, p + Vec3::Y * 0.29, 2.55, 2.31, PEARL);
+                let solution = liquid[((i + tick + side + (i + tick) / 4).rem_euclid(4)) as usize];
+                let color = mix(solution, 0x7678df, self.sky.dusk * 0.491);
+                let pearl = mix(PEARL, 0x7781b3, self.sky.dusk);
+                let copper = mix(COPPER, 0xf87d86, self.sky.dusk);
+                let sea = mix(SEA, 0x37376e, self.sky.dusk);
+                b.cone(p - Vec3::Y * 1.9, p, 0.68, 2.55, sea);
+                b.cone(p, p + Vec3::Y * 0.29, 2.55, 2.31, pearl);
                 let p = p + Vec3::Y * 0.29;
                 let at = |y| p + Vec3::Y * y;
                 match j {
@@ -186,12 +269,12 @@ impl Track {
                         // A flask on an induction plate, with a light streak
                         // following the slope of the glass down to the rim.
                         b.cone(p, at(0.41), 2.28, 2.13, 0x224082);
-                        b.cone(at(0.41), at(0.63), 2.13, 2.13, COPPER);
+                        b.cone(at(0.41), at(0.63), 2.13, 2.13, copper);
                         b.cone(at(0.63), at(1.14), 1.65, 2.08, color);
                         b.cone(at(1.14), at(3.27), 2.08, 1.17, color);
                         b.cone(at(3.27), at(4.26), 1.17, 0.706, 0xafebff);
                         b.cone(at(4.26), at(5.66), 0.706, 0.72, 0xa4dcfa);
-                        b.cone(at(5.49), at(5.85), 0.916, 0.964, PEARL);
+                        b.cone(at(5.49), at(5.85), 0.916, 0.964, pearl);
                         if detail {
                             b.cone(at(3.21), at(3.35), 1.227, 1.152, 0xf4ffff);
                             let reflect = |y: f32, x: f32| {
@@ -219,16 +302,16 @@ impl Track {
                         let h = 6.22;
                         b.cone(p, at(0.47), 1.91, 1.73, 0x2b5c96);
                         b.cone(at(0.47), at(h), 1.605, 1.605, color);
-                        b.cone(at(h), at(h + 1.3), 1.635, 0.847, PEARL);
-                        b.rod(at(h + 1.3), at(h + 2.3), 0.811, SEA);
-                        b.cone(at(h + 2.1), at(h + 2.43), 0.968, 1.03, COPPER);
+                        b.cone(at(h), at(h + 1.3), 1.635, 0.847, pearl);
+                        b.rod(at(h + 1.3), at(h + 2.3), 0.811, sea);
+                        b.cone(at(h + 2.1), at(h + 2.43), 0.968, 1.03, copper);
                         if detail {
                             b.cone(at(h - 0.15), at(h + 0.03), 1.719, 1.69, 0x447eab);
-                            b.cone(at(0.391), at(0.751), 1.877, 1.752, PEARL);
+                            b.cone(at(0.391), at(0.751), 1.877, 1.752, pearl);
                             b.cone(at(h + 1.24), at(h + 1.456), 0.967, 0.967, 0xffc44f);
                             for x in [-0.726, -0.654] {
                                 let offset = vec3(x * s, 0., 1.52);
-                                b.rod(at(1.) + offset, at(h - 0.49) + offset, 0.036, PEARL);
+                                b.rod(at(1.) + offset, at(h - 0.49) + offset, 0.036, pearl);
                             }
                             for k in 1..8 {
                                 let y = 0.57 + k as f32 * (h - 0.87) / 8.;
@@ -240,8 +323,8 @@ impl Track {
                                 );
                             }
                             let off = vec3(s * 2.023, 0., 0.296);
-                            b.rod(p + off, at(h - 0.7) + off, 0.19, PEARL);
-                            b.rod(at(h - 0.7) + off, at(h - 0.7), 0.182, COPPER);
+                            b.rod(p + off, at(h - 0.7) + off, 0.19, pearl);
+                            b.rod(at(h - 0.7) + off, at(h - 0.7), 0.182, copper);
                             for k in 0..3 {
                                 let v = (t * 0.46 + k as f32 * 0.34).fract();
                                 let pos = at(h + 2.4 + v * 3.4)
@@ -255,8 +338,8 @@ impl Track {
                     }
                     1 => {
                         // The particle accelerator spins independently of the track.
-                        b.cone(p, at(1.74), 1.88, 0.596, PEARL);
-                        b.rod(at(1.74), at(2.15), 0.72, COPPER);
+                        b.cone(p, at(1.74), 1.88, 0.596, pearl);
+                        b.rod(at(1.74), at(2.15), 0.72, copper);
                         let center = at(4.95);
                         b.ball(center, Vec3::splat(0.96), color);
                         b.glow(center + Vec3::Z * 1.19, 2.24, color, 0.162);
@@ -268,26 +351,26 @@ impl Track {
                                 b.ring(center, tilt * Vec3::Y, 2.365, 0.074, 0xe6ffff);
                             }
                             let (a, c) = (t * 1.65 + i as f32 * 1.32).sin_cos();
-                            b.dot(center + tilt * vec3(a, 0., c) * 2.47, 0.273, COPPER);
+                            b.dot(center + tilt * vec3(a, 0., c) * 2.47, 0.273, copper);
                         }
                     }
                     _ => {
-                        b.cone(p, at(6.42), 1.23, 1.747, PEARL);
-                        b.cone(at(6.26), at(6.71), 2.21, 2.53, SEA);
+                        b.cone(p, at(6.42), 1.23, 1.747, pearl);
+                        b.cone(at(6.26), at(6.71), 2.21, 2.53, sea);
                         b.cone(at(6.71), at(8.03), 2.28, 1.895, 0x44cde7);
-                        b.ball(at(8.09), vec3(2.22, 1.245, 2.22), PEARL);
+                        b.ball(at(8.09), vec3(2.22, 1.245, 2.22), pearl);
                         b.rod(at(9.05), at(10.99), 0.086, 0x235791);
                         b.dot(at(11.), 0.247, 0xff5239);
                         if detail {
                             for y in [1.69, 3.49, 5.29] {
                                 let r = 1.32 + y * 0.082;
                                 b.cone(at(y), at(y + 0.33), r, r + 0.044, 0x2385b8);
-                                b.cone(at(y + 0.33), at(y + 0.466), r + 0.116, r + 0.11, COPPER);
+                                b.cone(at(y + 0.33), at(y + 0.466), r + 0.116, r + 0.11, copper);
                             }
                             for k in 0..8 {
                                 let (z, x) = (PI * k as f32 / 8.).sin_cos();
                                 let off = vec3(x, 0., z);
-                                b.rod(at(6.67) + off * 2.32, at(8.019) + off * 1.93, 0.065, PEARL);
+                                b.rod(at(6.67) + off * 2.32, at(8.019) + off * 1.93, 0.065, pearl);
                             }
                             b.ring(at(8.032), Vec3::Y, 2.157, 0.419, 0xffc157);
                             b.glow(at(11.) + Vec3::Z * 0.269, 0.77, 0xff5f2b, 0.811);
@@ -299,7 +382,8 @@ impl Track {
     }
 
     fn streaks(&self, b: &mut Batch) {
-        for i in 0..(12 + (31. * self.pace + self.hit * 18.) as i32) {
+        let count = (12. + 31. * self.pace + 18. * self.hit) * (1. - 0.897 * self.sky.sunrise);
+        for i in 0..count as i32 {
             let k = i as f32;
             let d = (k * 6.731 - self.distance * 1.317).rem_euclid(23.) - 2.;
             let s = if i % 2 == 0 { -1. } else { 1. };
@@ -315,49 +399,212 @@ impl Track {
     }
 }
 
-fn disc(b: &mut Batch, p: Vec3, w: f32, h: f32, c: u32) {
+fn mist(b: &mut Batch, p: Vec3, w: f32, h: f32, top: u32, shadow: u32) {
     let mut last = p + Vec3::Y * h;
-    let mut previous = c;
+    let mut previous = top;
     for i in 1..=18 {
         let (x, y) = (TAU * i as f32 / 18.).sin_cos();
         let next = p + vec3(x * w, y * h, 0.);
-        let tint = mix(c, 0x67a5ea, sat(0.5 - y * 0.63 + x * 0.29) * 0.86);
-        b.gradient([p, last, next], [Vec3::ZERO; 3], [c, previous, tint]);
+        let tint = mix(top, shadow, sat(0.5 - y * 0.63 + x * 0.29) * 0.92);
+        b.gradient(
+            [p, last, next],
+            [Vec3::ZERO; 3],
+            [mix(top, shadow, 0.119), previous, tint],
+        );
         previous = tint;
         last = next;
     }
 }
 
-fn skyline(b: &mut Batch, distance: f32, bend: f32) {
-    let sun = vec3(-33.42 - bend * 2., 15.74, -104.);
-    disc(b, sun, 6.88, 6.88, 0xfff1a3);
-    let corona = sun + vec3(1.68, -0.57, 5.5);
-    b.glow(corona, 21.2, 0xffde8a, 0.54);
-    b.glow(corona, 12.6, 0xfff0ca, 0.52);
-    for i in -5..=5 {
-        let k = i as f32;
-        let x = 14.94 * k - bend * 6.36;
-        let y = (k * 7.938).sin() * 4.53;
-        let p = vec3(x, y, -84. + (k * 2.74).sin() * 3.);
-        for (dx, dy, r) in [(-7., -1., 7.), (0., 0., 8.), (7., -2., 6.)] {
-            disc(b, p + vec3(dx, dy, dy), r, r * 0.71, 0xf5ffff);
-        }
-        let p = vec3(
-            k * 11.488 - bend * 6.94,
-            -3.31 + (k * 3.69).cos() * 2.48,
-            -67.,
-        );
-        let mist = if i % 2 == 0 { 0xc2e8ff } else { 0xd5f5ff };
-        disc(b, p + Vec3::Z * (k * 1.73).cos(), 7.68, 5.01, mist);
-        for side in [-1., 1.] {
-            let cloud = (k + 5.) * 6.12;
-            let tick = (distance * 0.28 / 6.12).floor() + k + side;
-            let c = vec3(
-                side * (12.04 + (tick * 2.84).cos() * 3.23),
-                -6.54 + (tick * 2.47).sin() * 1.02,
-                -cloud + (distance * 0.28).rem_euclid(6.12),
+impl Atmosphere {
+    fn draw(self, b: &mut Batch, t: f32, distance: f32, bend: f32) {
+        // A vertically graded sky is anchored to the world horizon so the
+        // sun stays low on the road as the camera cranes out.
+        let end = self.sunrise;
+        let cloud = self.paint(0xf5ffff, 0x786eaa, 0xffd395);
+        let underside = self.paint(0x67a5ea, 0x34306a, 0xaa5570);
+        let horizon = self.paint(0xc2e8ff, 0x8062a7, 0xffedbb);
+        let colors = [
+            (-62., self.paint(0xcbecff, 0x292454, 0xba597c)),
+            (0., horizon),
+            (8., self.paint(0x66c3fe, 0x514183, 0xffd27d)),
+            (18., self.paint(0x36a1f5, 0x292558, 0xff8c61)),
+            (34., self.paint(0x128aea, 0x12153d, 0xac476c)),
+            (81., self.paint(0x1d70c9, 0x0b102d, 0x28195c)),
+        ];
+        for band in colors.windows(2) {
+            let (a, u) = band[0];
+            let (c, v) = band[1];
+            let p = |x, y| vec3(x, y, -121.);
+            b.gradient(
+                [p(-189., a), p(189., a), p(189., c)],
+                [Vec3::ZERO; 3],
+                [u, u, v],
             );
-            disc(b, c, 6.32, 4.28, 0xe5f8ff);
+            b.gradient(
+                [p(-189., a), p(-189., c), p(189., c)],
+                [Vec3::ZERO; 3],
+                [u, v, v],
+            );
+        }
+        let sun = vec3(
+            (-33.42 - bend * 2.) * (1. - self.escape),
+            15.74 + 2.8 * self.dusk - 4.4 * end,
+            -104.,
+        );
+        let radius = 6.84 + end * 4.13;
+        let light = self.paint(0xfff1a3, 0xe0e0ff, 0xfffcda);
+        mist(
+            b,
+            sun,
+            radius,
+            radius,
+            light,
+            mix(light, 0xffad62, end * 0.653),
+        );
+        let corona = sun + vec3(1.68 * (1. - self.escape), -0.571, 5.5);
+        b.glow(
+            corona,
+            21. + end * 22.,
+            self.paint(0xffde8a, 0x9d8bff, 0xffb43d),
+            0.54 + 0.21 * end,
+        );
+        b.glow(corona, 12.6 + end * 2.37, light, 0.52);
+        if self.dusk > 0. {
+            for i in 0..64 {
+                let k = i as f32;
+                let x = (k * 5.441).sin() * 74.;
+                let y = 7. + (k * 17.621).sin().abs() * 25.;
+                let p = vec3(x, y, -96.);
+                let life = self.dusk * (0.41 + 0.58 * (k + t * 3.).sin().abs());
+                if life > 0.061 {
+                    b.tri(
+                        p + vec3(-0.19, 0., 0.),
+                        p + vec3(0.19, 0., 0.),
+                        p + Vec3::Y * 0.34,
+                        mix(0x31265e, 0xfff8f5, life),
+                    );
+                    b.glow(p, 0.86, 0xe9cdff, life);
+                }
+            }
+        }
+        for i in -5..=5 {
+            let k = i as f32;
+            let x = 14.94 * k - bend * 6.36;
+            let y = (k * 7.938).sin() * 4.53 - end * (4.61 + 1.71 * (k * 1.04).cos());
+            let p = vec3(x, y, -84. + (k * 2.74).sin() * 3.);
+            for (dx, dy, r) in [(-7., -1., 7.), (0., 0., 8.), (7., -2., 6.)] {
+                mist(b, p + vec3(dx, dy, dy), r, r * 0.71, cloud, underside);
+            }
+            let p = vec3(
+                k * 11.488 - bend * 6.94,
+                -3.31 + (k * 3.69).cos() * 2.48 - 3.13 * end,
+                -67.,
+            );
+            mist(
+                b,
+                p + Vec3::Z * (k * 1.73).cos(),
+                7.68,
+                5.01,
+                horizon,
+                underside,
+            );
+            for side in [-1., 1.] {
+                let travel = distance * 0.28;
+                let tick = (travel / 6.12).floor() + k + side;
+                let c = vec3(
+                    side * (12.04 + (tick * 2.84).cos() * 3.23),
+                    -6.54 + (tick * 2.47).sin() * 1.02 + 1.437 * end,
+                    -(k + 5.) * 6.12 + travel.rem_euclid(6.12),
+                );
+                mist(b, c, 6.32, 4.28, cloud, underside);
+            }
+        }
+        if t > 116.36 {
+            self.finale(b, t);
+        }
+    }
+
+    fn finale(self, b: &mut Batch, t: f32) {
+        let u = sat((t - 116.36) / 1.714);
+        if u < 1. {
+            // The wind opens a gap in the canopy. Lower wisps move along
+            // the shoulders of the road, well clear of the crossing line.
+            let size = (PI * u).sin();
+            for s in [-1., 1.] {
+                for i in 0..13 {
+                    let k = i as f32;
+                    let low = i % 3 == 0;
+                    let x = if low {
+                        6.7 + 0.61 * (k * 1.61).sin()
+                    } else {
+                        0.36 + 0.489 * k + 0.21 * s
+                    };
+                    let y = if low {
+                        0.16 + 1.79 * (k * 1.27).sin()
+                    } else {
+                        4.79 + 0.61 * (k * 2.316).sin() + 0.116 * k
+                    };
+                    let spread = smooth((u - 0.36) / 0.58);
+                    let p = vec3(
+                        s * (x + spread * 6.98),
+                        y + spread * 0.74,
+                        -24.12 + 28.1 * u - k * 0.86,
+                    );
+                    let r = size * (2.32 + 0.086 * k);
+                    mist(b, p, r * 1.24, r * 0.806, 0xfffffc, 0xe8aaa4);
+                    let crest = p + vec3(s * r * 0.436, r * 0.339, 0.108);
+                    mist(b, crest, r * 0.849, r * 0.513, 0xfffffd, 0xffd6bb);
+                }
+            }
+        }
+        let finish = self.sunrise;
+        if finish < 0.024 {
+            return;
+        }
+        for i in 0..12 {
+            let k = i as f32;
+            let a = k * TAU / 12.;
+            let (x, y) = a.sin_cos();
+            let origin = vec3((self.escape - 1.) * 32.7, 15.74 - 4.4 * finish, -101.);
+            let dir = vec3(x, y, 0.);
+            let rim = vec3(y, -x, 0.);
+            let strength = 0.38 * finish;
+            let color = mix(0xffc36d, 0xffefd7, strength);
+            let p = origin + dir * 10.9;
+            let len = 3.4 + 1.2 * (t + k).sin();
+            let width = 0.19 + 0.09 * (k * 2.78).cos();
+            b.tri(p + rim * width, p - rim * width, p + dir * len, color);
+        }
+        // Slender high clouds move slowly relative to the runners.
+        for j in 0..12 {
+            let k = j as f32;
+            let side = if j % 2 == 0 { -1. } else { 1. };
+            let p = vec3(
+                side * (12.64 + (k * 1.292).sin().abs() * 33.),
+                3.2 + (k * 4.142).sin().abs() * 11.6,
+                -61.,
+            );
+            let span = 8.61 + 6.4 * (t * 0.17 + k).sin();
+            let c = mix(0xffedd0, 0xffac79, (k * 3.161).sin().abs());
+            mist(b, p, span * finish, 0.31, c, 0xf7856c);
+        }
+        // Gold motes are individually ballistic and taper out near the lens.
+        for i in 0..39 {
+            let k = i as f32;
+            let a = (k * 0.737 + t * 0.583).fract();
+            let x = (k * 5.61).sin();
+            let p = vec3(
+                x * 7.32,
+                (k * 3.778).sin() * 3.75 + 1.31 + a * 2.59,
+                -13.12 + a * 14.6,
+            );
+            let size = 0.092 * (a * PI).sin() * finish;
+            let u = Vec3::X * size;
+            let v = Vec3::Y * size;
+            b.quad(p + v, p + u * 0.292, p - v, p - u * 0.292, WHITE);
+            b.quad(p + u, p + v * 0.21, p - u, p - v * 0.21, 0xfff8bd);
+            b.glow(p, size * 3.74, 0xffce6c, 0.87);
         }
     }
 }

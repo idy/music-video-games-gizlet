@@ -2,6 +2,7 @@ use crate::prelude::*;
 
 mod cast;
 mod cues;
+mod sculpt;
 mod stage;
 
 const PADS: [Key; 4] = [Key::L1, Key::Left, Key::A, Key::R1];
@@ -19,6 +20,14 @@ const FEVER: f32 = 100.430;
 const LAST_CHORUS: f32 = 106.800;
 const GRAND: f32 = 132.500;
 
+// Unlit vertex gradients keep the distant ice and sky soft while the live
+// key light picks out the silhouettes on the dance floor.
+fn wash(b: &mut Batch, p: [Vec3; 4], shades: [u32; 4]) {
+    for ids in [[0, 1, 2], [0, 2, 3]] {
+        b.gradient(ids.map(|i| p[i]), [Vec3::ZERO; 3], ids.map(|i| shades[i]));
+    }
+}
+
 fn chorus(t: f32) -> bool {
     (32.08..50.85).contains(&t) || (69.62..86.53).contains(&t) || (LAST_CHORUS..122.94).contains(&t)
 }
@@ -34,6 +43,19 @@ fn fade(age: f32, length: f32) -> f32 {
 fn smooth(x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
+}
+
+// The night section and the last bow are shared by light, camera and cast.
+fn passage(t: f32, a: f32, b: f32, c: f32, d: f32) -> f32 {
+    smooth((t - a) / (b - a)) * (1.0 - smooth((t - c) / (d - c)))
+}
+
+fn night(t: f32) -> f32 {
+    passage(t, 94.48, 96.32, 104.9, LAST_CHORUS)
+}
+
+fn solo(t: f32) -> f32 {
+    passage(t, 95.24, 98.28, 105.18, LAST_CHORUS)
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]

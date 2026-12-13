@@ -20,7 +20,24 @@ cargo rustc --release --locked --target "$target" --bin pulse-parade -- \
   -C link-arg=--preload-file -C link-arg=assets@/assets
 cp "target/$target/release/pulse_parade.wasm" dist/web/
 cp "target/$target/release/pulse-parade.js" dist/web/game.js
-find "target/$target/release" -name 'pulse_parade*.data' -o -name 'pulse-parade*.data' | while read -r path; do cp "$path" dist/web/; done
+# Cargo can retain sidecar files from earlier builds in sibling target trees.
+# Use the .data emitted next to the exact JavaScript launcher we just built.
+"${PYTHON:-python3}" - "target/$target/release" <<'CHECK'
+from pathlib import Path
+from shutil import copyfile
+import sys
+root = Path(sys.argv[1])
+launcher = Path("dist/web/game.js").read_bytes()
+matches = []
+for f in root.rglob("pulse_parade.data"):
+    sibling = f.with_suffix(".js")
+    if sibling.is_file() and sibling.read_bytes() == launcher:
+        matches.append(f)
+if not matches:
+    raise SystemExit("No matching Emscripten preload data for game.js")
+data = max(matches, key=lambda p: p.stat().st_mtime_ns)
+copyfile(data, "dist/web/pulse_parade.data")
+CHECK
 cp web/{player.js,handheld.js,handheld.css,index.html} dist/web/
 mkdir -p dist/web/licenses
 cp LICENSE assets/licenses/* dist/web/licenses/

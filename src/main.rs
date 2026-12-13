@@ -1,6 +1,7 @@
 //! Pulse Parade · 音乐宇宙
 mod app;
 mod arcade;
+mod film;
 mod game;
 mod hud;
 mod lobby;
@@ -93,7 +94,9 @@ fn captures(app: &mut App, b: &mut Batch, ui: &Ui, requests: &str) {
         app.time = 0.41;
         app.age = 2.;
         app.session = Session::new(app.id(), &app.songs[app.save.album], true);
+        let scene = film::REEL.into_iter().find(|s| s.name() == mode);
         app.screen = match mode {
+            _ if scene.is_some() => Screen::Film,
             "home" => Screen::Home,
             "guide" => Screen::Guide,
             "settings" => Screen::Settings,
@@ -119,7 +122,9 @@ fn captures(app: &mut App, b: &mut Batch, ui: &Ui, requests: &str) {
             r::BeginTextureMode(target);
             r::ClearBackground(stage::rgb(0x13152c));
         }
-        if mode == "icon" || mode == "cover" {
+        if let Some(scene) = scene {
+            film::draw(b, ui, scene, step as f32 / 60., app.save.zh, Some(6.7));
+        } else if mode == "icon" || mode == "cover" {
             lobby::cover(b, ui, mode == "icon");
         } else if app.screen == Screen::Play {
             let n = app.session.render(song, app.save.zh, b, ui);
@@ -238,7 +243,11 @@ fn main() {
                     let label = CString::new(format!("{:?}", app.screen)).unwrap();
                     pulse_state(
                         label.as_ptr(),
-                        app.session.t,
+                        if matches!(app.screen, Screen::Film | Screen::Hold) {
+                            app.audio.t
+                        } else {
+                            app.session.t
+                        },
                         app.session.run.score,
                         app.audio.stats().0,
                     );

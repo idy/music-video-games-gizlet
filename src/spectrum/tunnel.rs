@@ -10,6 +10,7 @@ pub(super) struct Field {
     band: usize,
     open: f32,
     speed: f32,
+    night: f32,
     end: f32,
     phase: f32,
 }
@@ -18,13 +19,14 @@ impl Field {
     pub fn new(game: &Game, f: &Frame, run: &Run) -> Self {
         let section = |begin, finish| smooth((f.t - begin) * 1.6) * smooth((finish - f.t) * 1.6);
         let chorus = section(41.81, 64.93) + section(98.41, 123.89) + section(140.84, 149.34);
-        let end = smooth((f.t - 148.4) * 0.65);
-        let open =
-            0.43 * smooth((12.59 - f.t) / 3.0) + section(64.5, 68.6) + section(123.4, 141.0) + end;
+        let night = smooth((f.t - 122.68) / 1.21) * smooth((141.0 - f.t) / 1.25);
+        let end = smooth((f.t - 145.36) / 3.15);
+        let open = 0.43 * smooth((12.59 - f.t) / 3.0) + section(64.5, 68.6);
         Self {
             roll: game.camera,
             band: band(f.t),
             open,
+            night,
             speed: (0.48 * chorus + 0.52 * game.boost) * (1.0 - 0.7 * run.hurt),
             end,
             phase: f.beat * 0.082,
@@ -51,16 +53,17 @@ impl Field {
             -0.38 + 0.053 * (f.t * 83.0).cos() * shake,
             0.0,
         );
-        let target = vec3(0.25 * game.lean, -1.14, -18.0);
+        let target = vec3(0.25 * game.lean, -1.14 + 0.43 * self.end, -18.0);
         b.camera(
             eye,
             target,
-            65.0 + 2.2 * self.speed - 1.6 * run.impact - 0.7 * f.pulse,
+            65.0 + 2.2 * self.speed - 1.6 * run.impact - 0.7 * f.pulse + 3.0 * self.end,
         );
         b.sky(
             mix(0x130934, 0x432581, self.open),
             mix(0x2363b5, 0xe559a0, self.open),
         );
+        orbit::draw(b, f, self.night, self.end);
         self.space(b, f);
         self.hull(b, f, run);
 
@@ -111,23 +114,28 @@ impl Field {
     }
 
     fn space(&self, b: &mut Batch, f: &Frame) {
-        let core = self.axis(DEPTH + 2.0) + Vec3::Y * (0.75 + 1.72 * self.end);
-        let radius = 0.98 + 0.09 * f.pulse + 0.23 * self.open + 0.93 * self.end;
-        b.glow(self.axis(24.0), 9.5, 0x1c5eff, 0.27);
-        b.glow(core, 10.0 + 4.0 * self.open, 0x3972ff, 0.54);
-        b.glow(core, radius * 3.8, 0xff5ddd, 0.67);
-        b.ball(core, Vec3::splat(radius), 0xffba66);
-        b.ring(core, vec3(-0.26, 1.0, 0.29), radius * 1.86, 0.26, 0xffdf9e);
-        b.ring(core, vec3(-0.26, 1.0, 0.29), radius * 2.21, 0.095, ICE);
-        for i in 0..50 {
-            let u = i as f32;
-            let p = core + radial(u * 6.11 + 0.09 * f.t) * (2.3 + (u * 0.773).fract() * 4.7);
-            sparkle(b, p, 0.075 + 0.105 * (u * 1.54).fract(), ICE, 0.28);
+        let light = 1.0 - self.end.max(self.night);
+        if light > 0.02 {
+            let core = self.axis(DEPTH + 2.0) + Vec3::Y * (0.75);
+            let radius = (0.98 + 0.09 * f.pulse + 0.23 * self.open) * light;
+            b.glow(self.axis(24.0), 9.5, 0x1c5eff, 0.27 * light);
+            b.glow(core, 10.0 + 4.0 * self.open, 0x3972ff, 0.54 * light);
+            b.glow(core, radius * 3.8, 0xff5ddd, 0.67 * light);
+            b.ball(core, Vec3::splat(radius), 0xffba66);
+            b.ring(core, vec3(-0.26, 1.0, 0.29), radius * 1.86, 0.26, 0xffdf9e);
+            b.ring(core, vec3(-0.26, 1.0, 0.29), radius * 2.21, 0.095, ICE);
+            for i in 0..50 {
+                let u = i as f32;
+                let p = core + radial(u * 6.11 + 0.09 * f.t) * (2.3 + (u * 0.773).fract() * 4.7);
+                sparkle(b, p, 0.075 + 0.105 * (u * 1.54).fract(), ICE, 0.28);
+            }
         }
-
         // Parallax flecks live behind the track. A closer set streaks past
         // the cockpit on strong beats and when the combo heats up the jets.
         for i in 0..146 {
+            if self.end > 0.65 && i < 110 {
+                continue;
+            }
             let a = i as f32;
             let lane = a * 6.11146 - self.roll;
             let d = (a * 17.83 - f.beat * SPACING).rem_euclid(DEPTH) - 4.3;
@@ -140,10 +148,15 @@ impl Field {
             let p = self.axis(d) + normal * r;
             let tangent = vec3(-normal.y, normal.x, 0.0);
             let w = 0.013 + 0.021 * (a * 0.71).fract();
-            let length =
-                (0.42 + 0.38 * f.pulse + 1.29 * self.speed) * (1.0 + 0.6 * (a * 0.888).fract());
+            let length = (1. - 0.82 * self.end)
+                * (0.42 + 0.38 * f.pulse + 1.29 * self.speed)
+                * (1.0 + 0.6 * (a * 0.888).fract());
             let hue = if i % 3 == 0 { 0xffacd8 } else { 0x8fcfff };
-            let color = mix(NIGHT, hue, if i < 60 { 0.67 } else { 0.94 });
+            let color = mix(
+                NIGHT,
+                hue,
+                (if i < 60 { 0.67 } else { 0.94 }) * (1. - 0.55 * self.night),
+            );
             b.tri(
                 p - tangent * w,
                 p + tangent * w,
@@ -175,12 +188,33 @@ impl Field {
             let hue_index = ((k / 4).rem_euclid(7)) as usize;
             let energy = 0.28 + 0.62 * focus + 0.09 * f.pulse;
             let rush = smooth(1.0 - d.abs() / 8.0) * (run.impact + 0.30 * f.pulse);
-            let rim = 4.27 + 0.63 * self.open + 2.3 * self.end;
-            let gap = 0.038 + 0.23 * self.open;
+            let vanish = smooth((f.t + d / 13.1 - 147.54) / 1.65);
+            if vanish >= 1.0 {
+                continue;
+            }
+            let peel = vanish * vanish * 8.0;
+            let rim = (4.27 + 0.63 * self.open) * (1.0 + peel);
+            let gap = 0.038 + 0.23 * self.open + 0.34 * vanish;
             for j in 0..16 {
                 let a = dirs[j];
                 let h = dirs[(j + 1) % 16];
                 let point = |u: f32, depth: f32, r: f32| near.lerp(far, depth) + a.lerp(h, u) * r;
+                if self.night > 0.0 {
+                    let w = 0.009 * self.night;
+                    let tint = mix(0x20356a, 0x619cdb, 0.34 * focus);
+                    b.quad(
+                        point(0.5 - w, 0., rim),
+                        point(0.5 + w, 0., rim),
+                        point(0.5 + w, 1., rim),
+                        point(0.5 - w, 1., rim),
+                        tint,
+                    );
+                    if self.night > 0.994 {
+                        continue;
+                    }
+                }
+                let gap = gap + (0.49 - gap) * self.night;
+                let width = 1. - self.night;
                 let tint = if self.band == 3 {
                     SPECTRUM[(j + hue_index) % 7]
                 } else if j % 4 < 2 {
@@ -209,19 +243,19 @@ impl Field {
                 b.quad(
                     point(gap, 0.014, rim),
                     point(gap, 0.977, rim),
-                    point(gap + 0.056, 0.942, rim - 0.093),
-                    point(gap + 0.056, 0.051, rim - 0.093),
+                    point(gap + 0.056 * width, 0.942, rim - 0.093),
+                    point(gap + 0.056 * width, 0.051, rim - 0.093),
                     edge,
                 );
                 b.quad(
-                    point(gap + 0.056, 0.051, rim - 0.093),
-                    point(gap + 0.056, 0.942, rim - 0.093),
-                    point(gap + 0.087, 0.902, rim - 0.094),
-                    point(gap + 0.087, 0.101, rim - 0.094),
+                    point(gap + 0.056 * width, 0.051, rim - 0.093),
+                    point(gap + 0.056 * width, 0.942, rim - 0.093),
+                    point(gap + 0.087 * width, 0.902, rim - 0.094),
+                    point(gap + 0.087 * width, 0.101, rim - 0.094),
                     lamp,
                 );
 
-                if d < 21.0 {
+                if d < 21.0 && self.night < 0.47 && vanish < 0.69 {
                     let wide = (0.38 - gap) * 0.74;
                     for sign in [-1.0, 1.0] {
                         b.quad(
@@ -259,10 +293,7 @@ impl Field {
                 (
                     n,
                     near + n
-                        * (3.865
-                            + 0.38 * self.open
-                            + 1.2 * self.end
-                            + wave * (0.13 + 0.090 * f.pulse)),
+                        * (3.865 + 0.38 * self.open + 3.8 * peel + wave * (0.13 + 0.090 * f.pulse)),
                 )
             };
             let mut a = point(0);
@@ -273,10 +304,14 @@ impl Field {
                 } else {
                     BANDS[self.band]
                 };
-                let color = mix(NIGHT, tint, (0.42 + 0.56 * focus + rush * 0.16) * bright);
-                let width = 0.047 + bright * 0.029 + rush * 0.020;
+                let color = mix(
+                    mix(NIGHT, tint, (0.42 + 0.56 * focus + rush * 0.16) * bright),
+                    0x425999,
+                    self.night,
+                );
+                let width = (0.047 + bright * 0.029 + rush * 0.020) * (1. - 0.67 * self.night);
                 b.quad(a.1, e.1, e.1 + e.0 * width, a.1 + a.0 * width, color);
-                if k.rem_euclid(2) == 0 {
+                if k.rem_euclid(2) == 0 && self.night < 0.76 {
                     let t = Vec3::Z * (0.13 + 0.10 * bright);
                     b.quad(a.1, e.1, e.1 - t, a.1 - t, mix(color, NIGHT, 0.50));
                     if i % 6 == 0 && d < 24.0 {
@@ -396,36 +431,58 @@ impl Field {
         }
     }
 
-    pub fn trails(&self, b: &mut Batch, game: &Game, f: &Frame, jets: [Vec3; 2]) {
-        for (s, source) in [-1.0, 1.0].into_iter().zip(jets) {
-            let color = if s < 0.0 { 0x28caff } else { 0xff55cf };
+    pub fn trails(&self, b: &mut Batch, game: &Game, f: &Frame, craft: pilot::Glider) {
+        for (s, source) in [-1., 1.].into_iter().zip(craft.outlets()) {
+            let ion = if s < 0. { 0x09a5ff } else { 0x9b50ff };
             let edge = |sample: Trace| {
-                let age = f.t - sample.time;
-                let t = (age / 0.19).clamp(0.0, 1.0);
-                let lane = sample.lane - self.roll;
-                let n = radial(lane);
-                let side = vec3(-n.y, n.x, 0.0);
+                let t = ((f.t - sample.time) / 0.19).clamp(0., 1.);
                 let turn = Quat::from_rotation_z((sample.lane - game.steering.lane) * STEP);
-                let at = turn * source
-                    + Vec3::Z * t * (2.2 + self.speed)
-                    + n * (t * 0.77)
-                    + side * s * t * 0.53;
-                (at, side * (1.0 - t) * (0.103 + 0.042 * self.speed))
+                // Exhaust leaves the moving nozzle along its bore before
+                // bending into the slipstream captured by the chase camera.
+                let direction = (craft.rot * Vec3::Z).lerp(Vec3::Z, t * 0.67);
+                let at = turn * (source + direction * t * (2.4 + self.speed))
+                    + vec3(s * 0.27, -0.70, 0.) * t * t;
+                let radius = (0.091 + 0.034 * craft.thrust) * (1. - t).sqrt();
+                (at, radius, t)
             };
             let mut a = edge(game.traces[0]);
-            for &sample in game.traces.iter().skip(1) {
+            let mut dir = craft.rot * Vec3::X;
+            for (i, &sample) in game.traces.iter().enumerate().skip(1) {
                 let c = edge(sample);
-                b.quad(a.0 - a.1, c.0 - c.1, c.0 + c.1, a.0 + a.1, color);
-                let up = Vec3::Z * 0.035;
-                b.quad(
-                    a.0 - a.1 * 0.39 + up,
-                    c.0 - c.1 * 0.39 + up,
-                    c.0 + c.1 * 0.39 + up,
-                    a.0 + a.1 * 0.39 + up,
-                    0xc3ffff,
-                );
+                if c.2 <= a.2 {
+                    continue;
+                }
+                let ray = a.0.cross(c.0).normalize_or_zero();
+                let ray = if ray.dot(dir) < 0. { -ray } else { ray };
+                let next = dir.lerp(ray, 0.67).normalize_or_zero();
+                for side in [-1., 1.] {
+                    let p = a.0 + dir * a.1 * side;
+                    let q = c.0 + next * c.1 * side;
+                    let bright = |t| mix(0xffffff, ion, 0.68 * t);
+                    let dim = |t| mix(ion, 0x251771, 0.50 * t);
+                    b.gradient(
+                        [a.0, p, q],
+                        [Vec3::ZERO; 3],
+                        [bright(a.2), dim(a.2), dim(c.2)],
+                    );
+                    b.gradient(
+                        [a.0, q, c.0],
+                        [Vec3::ZERO; 3],
+                        [bright(a.2), dim(c.2), bright(c.2)],
+                    );
+                }
+                if i % 3 == 1 {
+                    let eye = vec3(0., -0.38, 0.);
+                    b.glow(
+                        c.0 + (eye - c.0).normalize_or_zero() * 0.28,
+                        c.1 * 3.9,
+                        ion,
+                        0.26,
+                    );
+                }
                 a = c;
-                if f.t - sample.time > 0.19 {
+                dir = next;
+                if c.2 >= 1. {
                     break;
                 }
             }
@@ -441,7 +498,7 @@ impl Field {
         } else {
             0.7
         };
-        // Keep the flash behind the pilot's face, including on a turn.
+        // Keep the flash behind the engine deck, including on a turn.
         let pos = self.axis(0.54 - u * 0.29) + radial(c.lane - self.roll) * 2.06;
         let radius = (0.35 + 2.24 * (1.0 - (1.0 - u).powi(3))) * force;
         if u < 0.63 {

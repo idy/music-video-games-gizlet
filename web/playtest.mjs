@@ -10,7 +10,7 @@ const sdk = process.env.GIZLET_INPUT_SDK;
 if (!sdk) throw Error("Use ./scripts/dev.sh test-web or set GIZLET_INPUT_SDK to device-input/web/src");
 const web = new URL("../dist/web/", import.meta.url);
 const standalone = "/pulse-parade/";
-const cartridge = "/play/github.com/idy/music-video-games-gizlet/v0.1.0/";
+const cartridge = "/play/github.com/idy/music-video-games-gizlet/v0.1.1/";
 const progress = "io.github.idy.pulse-parade.progress.v1";
 const chart = JSON.parse(await readFile(new URL("../assets/charts/matter.json", import.meta.url), "utf8"));
 const gates = chart.notes.slice(0, 2);
@@ -27,7 +27,7 @@ const types = {
 // Reloading the opaque frame exercises the full guest.ready handshake.
 const player = `<!doctype html><meta charset="utf-8"><title>Pulse Parade test player</title>
 <style>html,body,iframe{display:block;width:100%;height:100%;margin:0;border:0}</style>
-<iframe id="game" name="game" sandbox="allow-scripts" tabindex="-1"></iframe>
+<iframe id="game" name="game" sandbox="allow-scripts allow-pointer-lock" allow="autoplay" tabindex="-1"></iframe>
 <script type="module">
   import { connectFrame } from "/sdk/input/1.js";
   const frame = document.querySelector("#game");
@@ -218,6 +218,20 @@ async function play(browser, origin, hosted) {
     await move("ArrowUp");
     await key("Space");
     await screen("Home");
+    await key("KeyP");
+    await screen("Film");
+    await frame().waitForFunction(() => Number(document.querySelector("#canvas").dataset.time) > 0.3);
+    const film = await state();
+    assert(film.cursor > 0, "Lanterns does not advance with its score");
+    await key("KeyP");
+    await screen("Play");
+    await until(0.12);
+    await key("KeyP");
+    await screen("Pause");
+    await move("ArrowUp");
+    await key("Space");
+    await screen("Home");
+    console.log(`${label} • Lanterns, skip, play, pause and exit checked`);
     assert.deepEqual(errors, []);
     console.log(`${label} • pause, resume, results, best score, restart and exit checked`);
   } catch (error) {

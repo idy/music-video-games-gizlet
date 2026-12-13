@@ -20,11 +20,29 @@ struct Source {
     packet: OggPacket,
     buf: Vec<f32>,
     ended: bool,
+    layers: Vec<Layer>,
+    frame: usize,
 }
 impl Source {
     fn open(id: Track) -> Result<Self, String> {
-        let file =
-            File::open(format!("assets/audio/{}.ogg", id.id())).map_err(|e| e.to_string())?;
+        let (start, impact, tail) = match id {
+            Track::Matter => (71., 15.55, 113.64),
+            Track::Spectrum => (123., 17.85, 147.4),
+            Track::Penguin => (94., 12.8, 129.73),
+        };
+        let layers = vec![
+            Layer::new(
+                id.id(),
+                start,
+                impact,
+                if id == Track::Penguin { 0.51 } else { 0.29 },
+            )?,
+            Layer::new(&format!("{}-sky", id.id()), tail, 1.38, 0.36)?,
+        ];
+        Self::file(&format!("audio/{}", id.id()), layers)
+    }
+    fn file(name: &str, layers: Vec<Layer>) -> Result<Self, String> {
+        let file = File::open(format!("assets/{name}.ogg")).map_err(|e| e.to_string())?;
         let reader =
             OggOpusReader::new(BufReader::with_capacity(65536, file)).map_err(|e| e.to_string())?;
         if reader.head().channel_count != 2 {
@@ -42,6 +60,8 @@ impl Source {
             packet: OggPacket::default(),
             buf: vec![0.; 2 * MAX_PACKET_SAMPLES],
             ended: false,
+            layers,
+            frame: 0,
         })
     }
     fn next(&mut self) -> opus_pure::Result<&[f32]> {
@@ -52,14 +72,20 @@ impl Source {
         let n = self
             .decoder
             .decode(&self.packet.data, MAX_PACKET_SAMPLES, &mut self.buf)?;
-        Ok(self.trim.keep(&self.packet, &self.buf[..n * 2]))
+        let range = self.trim.keep_range(&self.packet, n * 2);
+        let out = &mut self.buf[range];
+        for layer in &self.layers {
+            layer.mix(self.frame, out);
+        }
+        self.frame += out.len() / 2;
+        Ok(out)
     }
 }
 
 // The front edge is a short, filtered click. A falling fundamental gives
 // weight to a landing, a quieter fifth and octave carry the pitched tail.
 fn voice(kind: usize, bank: usize) -> Vec<f32> {
-    let timbre = [0.78, 1.24, 1.0][bank];
+    let timbre = [0.7937005, 1.3348398, 0.6674199][bank];
     let pitch = [293.665, 369.994, 440., 587.33][kind % 4] * timbre;
     let mut seed = 43137u32;
     let mut last = 0.;
@@ -132,39 +158,57 @@ fn voice(kind: usize, bank: usize) -> Vec<f32> {
         })
         .collect()
 }
-fn groove() -> Vec<f32> {
-    // A sixteen-beat menu loop at 120 BPM. Keep the downbeat clear for input.
-    let mut v = vec![0.; RATE * 8];
-    for (i, p) in [
-        62, 69, 74, 0, 73, 69, 66, 0, 59, 66, 71, 74, 78, 0, 0, 69, 55, 62, 71, 0, 69, 67, 62, 0,
-        57, 64, 69, 0, 76, 73, 69, 64,
-    ]
-    .iter()
-    .enumerate()
-    {
-        let f = 440. * 2f32.powf((*p as f32 - 69.) / 12.);
-        for j in 0..RATE / 2 {
+// Write compact mono stems at half the output rate. Resample in the
+// producer so the audio callback does no file or decoder work.
+fn pcm(name: &str) -> Result<Vec<f32>, String> {
+    let bytes = std::fs::read(format!("assets/score/{name}.pcm")).map_err(|e| e.to_string())?;
+    let mut v = Vec::with_capacity(bytes.len());
+    let mut prev = 0.;
+    for pair in bytes.as_chunks::<2>().0 {
+        let x = i16::from_le_bytes(*pair) as f32 / 32768.;
+        v.push((prev + x) * 0.5);
+        v.push(x);
+        prev = x;
+    }
+    Ok(v)
+}
+struct Layer {
+    start: usize,
+    data: Vec<f32>,
+    impact: f32,
+    duck: f32,
+}
+impl Layer {
+    fn new(name: &str, start: f32, impact: f32, duck: f32) -> Result<Self, String> {
+        Ok(Self {
+            start: (start * RATE as f32) as usize,
+            data: pcm(name)?,
+            impact,
+            duck,
+        })
+    }
+    fn mix(&self, cursor: usize, out: &mut [f32]) {
+        if cursor + out.len() / 2 <= self.start || cursor >= self.start + self.data.len() {
+            return;
+        }
+        let start = self.start.saturating_sub(cursor);
+        for (i, p) in out
+            .as_chunks_mut::<2>()
+            .0
+            .iter_mut()
+            .enumerate()
+            .skip(start)
+        {
+            let j = cursor + i - self.start;
+            let Some(&left) = self.data.get(j) else { break };
             let t = j as f32 / RATE as f32;
-            let chord = if *p == 0 {
-                0.
-            } else {
-                ((TAU * f * t).sin() + 0.36 * (TAU * f * 2.01 * t).sin()) * (-11. * t).exp() * 0.066
-            };
-            let kick = if i % 4 == 0 {
-                (TAU * (62. * t + 1.3 * (1. - (-39. * t).exp()))).sin() * 0.1 * (-20. * t).exp()
-            } else {
-                0.
-            };
-            let bass = if i % 8 == 0 {
-                (TAU * f * 0.5 * t).sin() * 0.06 * (-4. * t).exp()
-            } else {
-                0.
-            };
-            let idx = (i * RATE / 4 + j) % v.len();
-            v[idx] += (chord + kick + bass) * (t * 250.).min(1.) * ((0.5 - t) * 24.).min(1.);
+            let before = (t / 1.6).clamp(0., 1.) * ((self.impact - t) / 0.75).clamp(0., 1.);
+            let swell = 1. - self.duck * before;
+            let tail = self.data[j.saturating_sub(503)];
+            p[0] = p[0] * swell + left + tail * 0.12;
+            p[1] = p[1] * swell + left - tail * 0.12;
         }
     }
-    v
 }
 struct Mixer {
     data: VecDeque<f32>,
@@ -193,7 +237,7 @@ impl Mixer {
             sounds: (0..45).map(|i| voice(i % 15, i / 15)).collect(),
             sfx: [None; 8],
             slot: 0,
-            theme: groove(),
+            theme: pcm("theme").expect("packaged theme"),
             theme_t: 0,
             underruns: 0,
             eof: false,
@@ -312,11 +356,17 @@ impl Audio {
     }
     pub fn start(&mut self, track: Track) -> Result<(), String> {
         self.track = track;
+        self.begin(Source::open(track)?)
+    }
+    pub fn cue_scene(&mut self, name: &str) -> Result<(), String> {
+        self.begin(Source::file(&format!("score/{name}"), vec![])?)
+    }
+    fn begin(&mut self, source: Source) -> Result<(), String> {
         self.t = 0.;
         self.previous = 0;
         self.stuck = 0.;
         self.silent = self.stream.is_none();
-        self.src = Some(Box::new(Source::open(track)?));
+        self.src = Some(Box::new(source));
         {
             let mut m = bus();
             m.music = false;
@@ -456,6 +506,16 @@ mod tests {
             }
             assert!(power > 1.);
             assert!((n as f32 / (2 * RATE) as f32 - id.load().duration).abs() < 0.0001);
+        }
+    }
+    #[test]
+    fn interludes_are_synchronized() {
+        for (name, duration) in [("pier", 12), ("night", 10), ("snow", 12), ("dawn", 21)] {
+            let mut src = Source::file(&format!("score/{name}"), vec![]).unwrap();
+            while !src.ended {
+                src.next().unwrap();
+            }
+            assert_eq!(src.frame, RATE * duration);
         }
     }
     #[test]

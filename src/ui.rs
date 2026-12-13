@@ -121,6 +121,21 @@ impl Ui {
     fn xy(&self, x: f32, y: f32) -> r::Vector2 {
         v2(self.ox + x * self.scale, self.oy + y * self.scale)
     }
+    pub fn side_shade(&self, c: u32) {
+        let edge = self.xy(70., 0.).x.max(0.).round() as i32;
+        let stop = self.xy(384., 0.).x.round() as i32;
+        unsafe {
+            r::DrawRectangle(0, 0, edge, self.h as i32, rgba(c, 222));
+            r::DrawRectangleGradientH(
+                edge,
+                0,
+                stop - edge,
+                self.h as i32,
+                rgba(c, 222),
+                rgba(c, 0),
+            );
+        }
+    }
     pub fn tint(&self, col: u32, a: u8) {
         unsafe {
             r::DrawRectangle(0, 0, self.w as i32, self.h as i32, rgba(col, a));

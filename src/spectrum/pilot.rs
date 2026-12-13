@@ -1,318 +1,442 @@
-//! The photon pilot and twin-engine glider. The face is drawn directly onto
-//! the curved visor so that its highlights and expressions survive banking.
+//! A swept-wing racing glider. Its nose points down the course (-Z), with
+//! the cockpit recessed between the two spars and the engines facing aft.
 use super::*;
 
-const SHELL: u32 = 0xff9228;
-const CREAM: u32 = 0xfff5cb;
-const COBALT: u32 = 0x3345b4;
-const GLASS: u32 = 0x10103e;
-const BLUSH: u32 = 0xff638c;
-const VISOR: Vec2 = Vec2::new(0.554, 0.389);
-const EYE_LEVEL: f32 = 0.131;
-
-pub(super) struct Pose {
-    pub time: f32,
-    pub look: f32,
-    pub lean: f32,
-    pub cheer: f32,
-    pub hurt: f32,
-    pub boost: f32,
-    pub wave: f32,
-}
+const PEARL: u32 = 0xc0d8ed;
+const CERAMIC: u32 = 0x9ebbe4;
+const IRIDIUM: u32 = 0x435380;
+const KEEL: u32 = 0x162147;
+const SEAL: u32 = 0x0a1230;
+const AMBER: u32 = 0xff8e26;
+const TEAL: u32 = 0x1abfcc;
+const JET_X: f32 = 0.635;
+const JET_Y: f32 = -0.042;
+const JET_Z: f32 = 0.848;
 
 #[derive(Clone, Copy)]
-struct Part {
-    center: Vec3,
-    size: f32,
-    rot: Quat,
+pub(super) struct Glider {
+    pub center: Vec3,
+    pub size: f32,
+    pub rot: Quat,
+    pub time: f32,
+    pub turn: f32,
+    pub thrust: f32,
+    pub spread: f32,
+    pub hurt: f32,
 }
 
-impl Part {
-    fn at(self, x: f32, y: f32, z: f32) -> Vec3 {
-        self.center + self.rot * (vec3(x, y, z) * self.size)
+impl Glider {
+    fn p(self, x: f32, y: f32, z: f32) -> Vec3 {
+        self.center + self.rot * vec3(x, y, z) * self.size
     }
 
-    fn ball(self, b: &mut Batch, at: Vec3, radii: Vec3, color: u32) {
-        b.orb(at, radii * self.size, self.rot, color);
+    pub fn outlets(self) -> [Vec3; 2] {
+        [-1., 1.].map(|s| self.p(JET_X * s, JET_Y, JET_Z))
     }
 
-    fn star(self, b: &mut Batch, at: Vec3, radius: f32, color: u32) {
-        let mut a = self.rot * Vec3::Y * radius * self.size;
-        let mut m = self.rot * vec3(0.29, 0.29, 0.0) * radius * self.size;
-        let turn = self.rot * Quat::from_rotation_z(-PI * 0.5) * self.rot.conjugate();
-        for _ in 0..4 {
-            b.tri(at, at + a, at + m, color);
-            a = turn * a;
-            b.tri(at, at + m, at + a, color);
-            m = turn * m;
-        }
-    }
-
-    fn visor(self, x: f32, y: f32, lift: f32) -> Vec3 {
-        let d = vec2(x, y - EYE_LEVEL) / VISOR;
-        self.at(x, y, 0.631 - 0.166 * d.length_squared() + lift)
-    }
-
-    // A paraboloid with a rolled ceramic lip. The visor, its trim and every
-    // expression share the same surface, including when seen from the side.
-    fn glass(self, b: &mut Batch) {
-        let section = |i: i32| {
-            let (s, c) = (TAU * i as f32 / 24.0).sin_cos();
-            let x = VISOR.x * c;
-            let y = VISOR.y * s;
-            let n = |slope: f32| {
-                self.rot * vec3(c * slope / VISOR.x, s * slope / VISOR.y, 1.0).normalize()
-            };
-            let glass = |r: f32| (self.visor(x * r, EYE_LEVEL + y * r, 0.0), n(r * 0.332));
-            let rim = |r: f32, z: f32, slope: f32| (self.at(x * r, EYE_LEVEL + y * r, z), n(slope));
-            [
-                glass(0.0),
-                glass(0.25),
-                glass(0.50),
-                glass(0.75),
-                glass(1.0),
-                rim(1.030, 0.468, -0.06),
-                rim(1.084, 0.445, 0.49),
-                rim(1.121, 0.375, 3.0),
-                rim(1.099, 0.210, 7.0),
-            ]
+    // Join elliptical stations along the longitudinal axis. Derive normals
+    // from both the cross section and the changing diameter of the shell.
+    // Each station is [depth, centre height, half-width, half-height].
+    fn shell(
+        self,
+        b: &mut Batch,
+        x: f32,
+        sections: &[[f32; 4]],
+        paint: impl Fn(usize, usize) -> u32,
+    ) {
+        let ring = |i: usize| {
+            let [z, y, rx, ry] = sections[i];
+            let a = sections[i.saturating_sub(1)];
+            let d = sections[(i + 1).min(sections.len() - 1)];
+            std::array::from_fn::<_, 16, _>(|j| {
+                let (s, c) = (TAU * j as f32 / 16.0).sin_cos();
+                let tangent = vec3(
+                    s * (d[2] - a[2]),
+                    d[1] - a[1] + c * (d[3] - a[3]),
+                    d[0] - a[0],
+                );
+                let normal = tangent
+                    .cross(vec3(rx * c, -ry * s, 0.0))
+                    .normalize_or_zero();
+                (self.p(x + rx * s, y + ry * c, z), self.rot * normal)
+            })
         };
-        let mut prev = section(0);
-        for i in 1..=24 {
-            let next = section(i);
-            for j in 0..prev.len() - 1 {
-                let tint = if j < 4 { GLASS } else { CREAM };
-                let (a, p, q, d) = (prev[j], prev[j + 1], next[j + 1], next[j]);
-                b.face([a.0, p.0, q.0], [a.1, p.1, q.1], tint);
-                if j != 0 {
-                    b.face([a.0, q.0, d.0], [a.1, q.1, d.1], tint);
-                }
+        let mut first = ring(0);
+        for i in 1..sections.len() {
+            let last = ring(i);
+            for j in 0..16 {
+                let next = (j + 1) % 16;
+                let col = paint(i, j.min(15 - j));
+                let (a, p, q, d) = (first[j], first[next], last[next], last[j]);
+                b.face([a.0, p.0, q.0], [a.1, p.1, q.1], col);
+                b.face([a.0, q.0, d.0], [a.1, q.1, d.1], col);
             }
-            prev = next;
+            first = last;
         }
     }
 
-    fn decal(self, b: &mut Batch, pos: Vec3, size: Vec2, color: u32) {
-        let (x, y, h) = (pos.x, pos.y, pos.z);
-        let p = self.visor(x, y, h);
-        let mut prev = self.visor(x + size.x, y, h);
-        for i in 1..=14 {
-            let (s, c) = (TAU * i as f32 / 14.0).sin_cos();
-            let next = self.visor(x + c * size.x, y + s * size.y, h);
-            b.tri(p, prev, next, color);
-            prev = next;
-        }
-    }
-
-    fn face(self, b: &mut Batch, pose: &Pose) {
-        let blink = smooth(((pose.time - 1.8).rem_euclid(3.73) - 0.070).abs() / 0.062);
-        let happy = pose.cheer > 0.55 && (pose.time * 2.4).cos() > 0.1;
-        let upset = pose.hurt > 0.26;
-        for s in [-1.0, 1.0] {
-            let x = 0.209 * s + 0.040 * pose.look;
-            let y = 0.151 + pose.cheer * 0.012;
-            if upset || happy {
-                let (p, a, d) = if upset {
-                    (
-                        self.visor(x - s * 0.060, y, 0.027),
-                        self.visor(x + s * 0.055, y + 0.079, 0.024),
-                        self.visor(x + s * 0.055, y - 0.079, 0.024),
-                    )
-                } else {
-                    (
-                        self.visor(x, y + 0.058, 0.026),
-                        self.visor(x - 0.070, y - 0.017, 0.026),
-                        self.visor(x + 0.070, y - 0.017, 0.026),
-                    )
-                };
-                let c = if upset { 0xff9e8d } else { 0xabffff };
-                b.rod(a, p, 0.024 * self.size, c);
-                b.rod(p, d, 0.024 * self.size, c);
-                b.dot(p, 0.026 * self.size, c);
-            } else {
-                let h = 0.013 + 0.111 * blink;
-                self.decal(b, vec3(x, y, 0.014), vec2(0.066, h), 0x69f5ff);
-                self.decal(
-                    b,
-                    vec3(x - 0.007, y + h * 0.24, 0.019),
-                    vec2(0.052, h * 0.70),
-                    0xf0ffff,
-                );
-                if blink > 0.65 {
-                    self.star(b, self.visor(x - 0.026, y + 0.085, 0.031), 0.053, 0xffffff);
-                }
-                b.glow(self.visor(x, y, 0.036), self.size * 0.15, ICE, 0.22);
-            }
-            self.decal(b, vec3(0.335 * s, -0.002, 0.017), vec2(0.066, 0.029), BLUSH);
-            self.decal(
-                b,
-                vec3(0.335 * s - 0.012, 0.007, 0.025),
-                vec2(0.025, 0.010),
-                0xffc8bb,
-            );
-        }
-        if upset {
-            self.decal(b, vec3(0.0, -0.010, 0.011), vec2(0.046, 0.060), 0xffb1a6);
-        } else {
-            let smile = 0.024 + 0.032 * pose.cheer;
-            let point = |x: f32, bottom: f32| {
-                self.visor(x * 0.078, 0.018 - (smile + bottom) * (1.0 - x * x), 0.016)
-            };
-            for i in 0..8 {
-                let x = -1.0 + i as f32 * 0.25;
-                b.quad(
-                    point(x, -0.009),
-                    point(x + 0.25, -0.009),
-                    point(x + 0.25, 0.020),
-                    point(x, 0.020),
-                    0xffc2b2,
-                );
-            }
-        }
-        // Small off-centre reflections along the curved edge of the glass.
-        self.decal(b, vec3(-0.316, 0.368, 0.025), vec2(0.067, 0.025), 0x7da6d7);
-        self.decal(b, vec3(-0.205, 0.400, 0.017), vec2(0.026, 0.017), 0xb9dcff);
-    }
-
-    fn helmet(self, b: &mut Batch, pose: &Pose) {
-        for s in [-1.0, 1.0] {
-            // Two swept light collectors, each with a recessed amber crystal.
-            let flex = 0.045 * (pose.time * 5.0 + s).sin() - 0.072 * s * pose.lean;
-            let p = |x, y, z| self.at(s * x, y, z);
-            let a = p(0.175, 0.573, -0.044);
-            let l = p(0.665, 0.430, -0.013);
-            let tip = p(0.634 + flex, 1.015 + flex, -0.10);
-            let peak = p(0.519, 0.679, 0.133);
-            let back = p(0.440, 0.630, -0.213);
-            b.tri(a, tip, peak, 0xffe780);
-            b.tri(tip, l, peak, SHELL);
-            b.tri(a, peak, l, GOLD);
-            b.tri(a, tip, back, SHELL);
-            b.tri(l, tip, back, 0xed5f29);
-            b.tri(a, l, back, SHELL);
-            b.rod(a, tip, 0.033 * self.size, GOLD);
-            b.rod(l, tip, 0.033 * self.size, SHELL);
-            b.dot(tip, 0.035 * self.size, CREAM);
-            b.tri(
-                p(0.321, 0.600, 0.146),
-                p(0.595 + flex * 0.85, 0.916 + flex, 0.015),
-                p(0.604, 0.505, 0.152),
-                0xf45a46,
-            );
-            b.tri(
-                p(0.401, 0.639, 0.155),
-                p(0.565 + flex * 0.70, 0.849 + flex, 0.080),
-                p(0.578, 0.590, 0.148),
-                0xffac66,
-            );
-            self.ball(b, p(0.621, 0.164, -0.04), vec3(0.128, 0.222, 0.186), COBALT);
-            self.ball(b, p(0.656, 0.172, 0.035), vec3(0.114, 0.166, 0.163), ICE);
-        }
-        self.ball(
+    fn cockpit(self, b: &mut Batch) {
+        // Low, uninterrupted ventral keel with a long, bright upper spine.
+        self.shell(
             b,
-            self.at(0.0, 0.220, 0.0),
-            vec3(0.704, 0.561, 0.517),
-            SHELL,
+            0.,
+            &[
+                [-1.77, 0.024, 0.008, 0.009],
+                [-1.51, 0.040, 0.127, 0.086],
+                [-1.03, 0.052, 0.280, 0.150],
+                [-0.56, 0.018, 0.381, 0.218],
+                [-0.06, -0.008, 0.439, 0.256],
+                [0.32, -0.033, 0.384, 0.224],
+                [0.62, -0.045, 0.267, 0.182],
+                [0.92, -0.019, 0.085, 0.080],
+                [0.99, -0.008, 0.008, 0.008],
+            ],
+            |i, j| match j {
+                0 if i <= 3 || i >= 6 => AMBER,
+                0..=1 => PEARL,
+                2 => {
+                    if i == 6 {
+                        AMBER
+                    } else {
+                        CERAMIC
+                    }
+                }
+                3 => KEEL,
+                4 => TEAL,
+                _ => IRIDIUM,
+            },
         );
-        self.glass(b);
-        self.face(b, pose);
-        self.star(b, self.at(0.0, 0.660, 0.383), 0.099, 0xfffcd4);
-        b.glow(self.at(0.0, 0.660, 0.396), 0.14 * self.size, GOLD, 0.5);
+        // Recessed windscreen and seat. Deliberately show only the back of
+        // the helmet and its longitudinal stripe above the windscreen.
+        self.shell(
+            b,
+            0.,
+            &[
+                [-1.34, 0.096, 0.018, 0.025],
+                [-1.06, 0.150, 0.143, 0.131],
+                [-0.73, 0.202, 0.239, 0.201],
+                [-0.36, 0.196, 0.294, 0.223],
+                [0.05, 0.159, 0.279, 0.161],
+                [0.34, 0.119, 0.194, 0.099],
+                [0.51, 0.088, 0.046, 0.029],
+            ],
+            |i, j| match j {
+                0..=1 if i <= 3 => 0x177899,
+                0..=2 => 0x122954,
+                3 => 0x5adfea,
+                _ => KEEL,
+            },
+        );
+        let hat = Self {
+            center: self.p(0.036 * self.turn, 0.401 - 0.028 * self.thrust, -0.258),
+            rot: self.rot
+                * Quat::from_rotation_z(0.16 * self.turn)
+                * Quat::from_rotation_y(-0.20 * self.turn),
+            ..self
+        };
+        hat.shell(
+            b,
+            0.,
+            &[
+                [-0.213, 0.004, 0.012, 0.031],
+                [-0.138, 0.018, 0.143, 0.144],
+                [0.005, 0.005, 0.190, 0.188],
+                [0.122, -0.006, 0.154, 0.151],
+                [0.183, -0.007, 0.087, 0.095],
+                [0.195, -0.008, 0.006, 0.007],
+            ],
+            |i, j| match (i, j) {
+                (_, 0) => WHITE,
+                (1..=2, 2..=5) | (_, 6..=7) => SEAL,
+                (_, 1) => GOLD,
+                _ => AMBER,
+            },
+        );
+        for s in [-1., 1.] {
+            let cap = |x| hat.p(s * x, -0.013, 0.0);
+            b.rod(cap(0.155), cap(0.207), self.size * 0.071, KEEL);
+            b.rod(cap(0.205), cap(0.215), self.size * 0.052, ICE);
+            let p = |x, y, z| self.p(s * x, y, z);
+            // An amber rim on a dark shoulder yoke frames the pilot.
+            b.rod(
+                p(0.124, 0.377, 0.017),
+                p(0.210, 0.313, 0.126),
+                0.029 * self.size,
+                AMBER,
+            );
+            b.rod(
+                p(0.210, 0.313, 0.126),
+                p(0.091, 0.267, 0.288),
+                0.024 * self.size,
+                CERAMIC,
+            );
+            b.rod(
+                p(0.065, 0.348, 0.080),
+                p(0.018, 0.320, 0.172),
+                0.015 * self.size,
+                ICE,
+            );
+            // The scalloped shoulder fairings wrap the pilot's seat.
+            self.shell(
+                b,
+                0.30 * s,
+                &[
+                    [-0.89, 0.044, 0.019, 0.029],
+                    [-0.44, 0.096, 0.091, 0.128],
+                    [0.07, 0.134, 0.127, 0.175],
+                    [0.37, 0.128, 0.081, 0.149],
+                    [0.64, 0.065, 0.012, 0.015],
+                ],
+                |i, j| match (i, j) {
+                    (_, 0..=1) => PEARL,
+                    (3, 2) => AMBER,
+                    (_, 2..=3) => CERAMIC,
+                    _ => KEEL,
+                },
+            );
+            b.rod(
+                p(0.203, 0.231, 0.334),
+                p(0.027, 0.120, 0.762),
+                0.021 * self.size,
+                ICE,
+            );
+        }
+        // Slotted deck behind the cockpit.
+        for i in 0..4 {
+            let u = i as f32;
+            let x = 0.164 - u * 0.019;
+            let z = 0.35 + 0.075 * u;
+            let y = 0.219 - 0.021 * u;
+            b.cube(
+                self.p(0., y, z),
+                vec3(2. * x, 0.031, 0.039) * self.size,
+                self.rot * Quat::from_rotation_x(0.25),
+                SEAL,
+            );
+        }
     }
 
-    fn wing(self, b: &mut Batch, s: f32, pose: &Pose) {
-        let p = |x, y, z| self.at(s * x, y, z);
-        let flex = 0.09 * (s * pose.lean + pose.cheer);
-        let top = p(1.388, -0.165 + flex, -0.06);
-        let back = p(1.190, -0.643 + flex, 0.328);
-        let keel = p(0.571, -0.702, 0.088);
-        let inner = p(0.507, -0.458, -0.261);
-        let join = p(1.031, -0.442 + flex, 0.205);
-        b.tri(inner, top, join, 0xd9fcff);
-        b.tri(keel, inner, join, 0x79bbff);
-        b.tri(top, back, join, 0x427fea);
-        b.tri(join, back, keel, COBALT);
-        b.tri(inner, back, top, COBALT);
-        b.tri(keel, back, inner, INK);
-        b.rod(top, back, 0.032 * self.size, ICE);
-        b.rod(top, join, 0.020 * self.size, 0xffffff);
-        b.tri(
-            top.lerp(back, 0.22),
-            top.lerp(back, 0.44),
-            join + self.rot * Vec3::Z * 0.012,
-            GOLD,
-        );
-        b.glow(top, 0.18 * self.size, ICE, 0.65);
+    // One articulated feather. Stations are [span, height, leading edge,
+    // trailing edge, thickness]. The front and rear hinges move differently
+    // under load, like a glider twisting its wingtips to turn.
+    fn vane(self, b: &mut Batch, s: f32, feather: usize, sections: &[[f32; 5]]) {
+        let hue = mix(ICE, 0xffe289, self.spread * 0.72);
+        let flex = 0.060 * (self.time * 4.1 - feather as f32 * 0.48).sin()
+            + 0.046 * self.thrust
+            + 0.13 * s * self.turn;
+        let extend = self.spread * [0.61, 0.54, 0.47, 0.13][feather];
+        let point = |[x, y, a, d, h]: [f32; 5], t: f32, crown: f32| {
+            let reach = (x - 0.74).max(0.0);
+            let fan = self.spread * [0.29, 0.13, -0.075, 0.065][feather];
+            self.p(
+                s * (x + reach * extend),
+                y + crown * h + reach * (flex * (t + 0.2) + fan),
+                a + (d - a) * t + reach * self.spread * t * 0.20,
+            )
+        };
+        let profile = [
+            (0., 0.),
+            (0.055, 0.57),
+            (0.17, 0.91),
+            (0.34, 1.),
+            (0.66, 0.86),
+            (0.80, 0.63),
+            (0.885, 0.43),
+            (0.94, 0.22),
+            (1., 0.),
+            (0.48, -0.65),
+            (0., 0.),
+        ];
+        let base = [PEARL, 0x419fd9, 0xc9dcff, AMBER][feather];
+        for (i, pair) in sections.windows(2).enumerate() {
+            let outer = i + 2 == sections.len();
+            let a = pair[0];
+            let d = pair[1];
+            for (j, band) in profile.windows(2).enumerate() {
+                let p = point(a, band[0].0, band[0].1);
+                let q = point(a, band[1].0, band[1].1);
+                let r = point(d, band[1].0, band[1].1);
+                let w = point(d, band[0].0, band[0].1);
+                let n = (q - p).cross(w - p).normalize_or_zero() * s;
+                let col = match j {
+                    0 | 6 => hue,
+                    1 if feather == 0 || feather == 3 => AMBER,
+                    1 | 7 => IRIDIUM,
+                    5 => SEAL,
+                    8 => IRIDIUM,
+                    9 => CERAMIC,
+                    _ if outer && feather == 0 => 0x79f4fb,
+                    _ => base,
+                };
+                if j == 0 || j == 6 {
+                    b.quad(p, q, r, w, col);
+                } else if (2..=4).contains(&j) {
+                    // Satin panels reflect a narrow moving highlight. Keep the
+                    // edge profile legible even when banking into the sunrise.
+                    let facing = n.dot(vec3(-0.42, 0.74, 0.53)).max(0.);
+                    let pearlescent = mix(col, 0x435491, 0.29 * (1. - facing));
+                    let rim = mix(pearlescent, 0xe9faff, facing * 0.59);
+                    let rear = mix(pearlescent, IRIDIUM, 0.46);
+                    let underside = [rear, rim, pearlescent, rear];
+                    let c = underside[j - 2];
+                    let d = underside[j - 1];
+                    b.gradient([p, q, r], [Vec3::ZERO; 3], [c, d, d]);
+                    b.gradient([p, r, w], [Vec3::ZERO; 3], [c, d, c]);
+                } else {
+                    b.face([p, q, r], [n; 3], col);
+                    b.face([p, r, w], [n; 3], col);
+                }
+            }
+            if self.spread > 0.01 && feather < 3 {
+                let p = point(d, 0.63, 1.1) + Vec3::Z * 0.19 * self.size;
+                b.glow(p, 0.41 * self.size, hue, 0.11 * self.spread);
+            }
+        }
+        if feather == 0 || feather == 1 {
+            // Fine split stripes follow the bevel of the outboard panels.
+            for d in [0.0, 0.102] {
+                let point_at = |u: f32, v: f32| {
+                    let a = sections[2];
+                    let e = sections[3];
+                    let station = std::array::from_fn(|j| a[j] + (e[j] - a[j]) * u);
+                    point(station, v, 1.15)
+                };
+                b.quad(
+                    point_at(d + 0.14, 0.19),
+                    point_at(d + 0.20, 0.19),
+                    point_at(d + 0.49, 0.64),
+                    point_at(d + 0.43, 0.64),
+                    if feather == 0 { 0x3877b7 } else { WHITE },
+                );
+            }
+        }
+        let tip = point(*sections.last().unwrap(), 0.5, 0.5);
+        b.glow(tip, (0.172 + 0.14 * self.spread) * self.size, hue, 0.68);
+        b.dot(tip, self.size * 0.029, WHITE);
+    }
 
-        // A dark collar and luminous inner lip keep the exhaust readable
-        // during turns, even against a bright section of the tunnel.
-        let nozzle = |z| p(0.888, -0.645, z);
+    fn wing(self, b: &mut Batch, s: f32) {
+        self.vane(
+            b,
+            s,
+            0,
+            &[
+                [0.173, 0.029, -1.121, -0.10, 0.082],
+                [0.690, 0.042, -1.146, -0.014, 0.129],
+                [0.998, 0.024, -0.913, 0.051, 0.121],
+                [1.315, 0.065, -0.627, 0.186, 0.096],
+                [1.702, 0.227, -0.258, 0.330, 0.062],
+                [1.934, 0.422, 0.044, 0.390, 0.031],
+                [2.145, 0.631, 0.201, 0.224, 0.005],
+            ],
+        );
+        self.vane(
+            b,
+            s,
+            1,
+            &[
+                [0.657, -0.075, -0.133, 0.557, 0.099],
+                [1.028, -0.078, -0.069, 0.525, 0.107],
+                [1.339, -0.013, 0.097, 0.736, 0.077],
+                [1.634, 0.099, 0.287, 0.843, 0.047],
+                [1.889, 0.309, 0.621, 0.646, 0.008],
+            ],
+        );
+        self.vane(
+            b,
+            s,
+            2,
+            &[
+                [0.533, -0.137, 0.246, 0.721, 0.083],
+                [0.957, -0.162, 0.473, 0.882, 0.091],
+                [1.237, -0.101, 0.692, 1.061, 0.062],
+                [1.568, 0.033, 1.112, 1.136, 0.006],
+            ],
+        );
+        // Twin dorsal stabilisers rake up and back from the engine housings.
+        self.vane(
+            b,
+            s,
+            3,
+            &[
+                [0.487, 0.149, -0.412, 0.481, 0.048],
+                [0.647, 0.294, -0.054, 0.582, 0.044],
+                [0.813, 0.499, 0.352, 0.789, 0.032],
+                [0.968, 0.787, 0.882, 0.929, 0.006],
+            ],
+        );
+    }
+
+    fn engine(self, b: &mut Batch, s: f32) {
+        let x = JET_X * s;
+        let opening = 0.24 + 0.019 * self.thrust;
+        let power =
+            (0.57 + self.thrust * 0.43 + self.turn * s * 0.10 - self.hurt * 0.35).clamp(0.0, 1.0);
+        let ion = mix(
+            if s < 0. { 0x27edff } else { 0x67abff },
+            0xff4458,
+            self.hurt,
+        );
+        self.shell(
+            b,
+            x,
+            &[
+                [-0.998, 0.046, 0.036, 0.029],
+                [-0.678, 0.015, 0.167, 0.150],
+                [-0.293, 0.007, 0.247, 0.215],
+                [0.076, 0.013, 0.282, 0.247],
+                [0.379, -0.008, 0.300, 0.285],
+                [0.554, JET_Y, 0.309, 0.305],
+                [0.604, JET_Y, 0.303, 0.299],
+                [0.707, JET_Y, 0.282, 0.282],
+                [0.773, JET_Y, opening, opening],
+                [0.794, JET_Y, opening - 0.018, opening - 0.018],
+                [0.743, JET_Y, 0.167, 0.167],
+                [0.693, JET_Y, 0.008, 0.008],
+            ],
+            |i, j| match (i, j) {
+                (6, _) => AMBER,
+                (7, _) => IRIDIUM,
+                (8, _) => PEARL,
+                (9, _) => 0x76efff,
+                (10.., _) => SEAL,
+                (_, 0..=2) => PEARL,
+                (_, 3) => TEAL,
+                (_, 4) => SEAL,
+                _ => IRIDIUM,
+            },
+        );
         let k = self.size;
-        b.cone(nozzle(-0.325), nozzle(0.269), 0.135 * k, 0.240 * k, SHELL);
-        b.cone(nozzle(0.265), nozzle(0.335), 0.245 * k, 0.220 * k, CREAM);
-        b.cone(nozzle(0.331), nozzle(0.406), 0.213 * k, 0.202 * k, GLASS);
-        b.ring(nozzle(0.409), self.rot * Vec3::Z, 0.143 * k, 0.036 * k, ICE);
-        let fire = 0.7 + 0.18 * (pose.time * 44.0 + s).sin() + 0.12 * pose.boost;
-        b.cone(
-            nozzle(0.407),
-            nozzle(0.50 + 0.17 * fire),
-            0.099 * k,
-            0.026 * k,
-            0xbefeff,
-        );
-        b.glow(nozzle(0.486), (0.24 + 0.18 * fire) * k, ICE, 0.85);
+        let pos = |z| self.p(x, JET_Y, z);
+        let axis = self.rot * Vec3::Z;
+        b.ring(pos(0.804), axis, 0.219 * k, 0.028 * k, ion);
+        b.ring(pos(0.832), axis, 0.124 * k, 0.030 * k, WHITE);
+        // A rotating segmented annulus interlocks with the stationary ceramic
+        // collar. The visible open gaps make its rotation read at small sizes.
+        let at = |a: f32, r: f32| self.p(x + a.cos() * r, JET_Y + a.sin() * r, 0.819);
+        for i in 0..6 {
+            let u = TAU * i as f32 / 6. + self.time * (4.0 + 1.8 * self.thrust) * s;
+            let c = if i % 3 == 0 { WHITE } else { ion };
+            b.quad(
+                at(u, 0.212),
+                at(u + 0.70, 0.212),
+                at(u + 0.57, 0.162),
+                at(u - 0.12, 0.162),
+                c,
+            );
+        }
+        let length = 0.10 + 0.14 * power + 0.043 * (self.time * 68.0 + s).sin();
+        b.cone(pos(0.75), pos(JET_Z), 0.122 * k, 0.102 * k, ion);
+        b.cone(pos(JET_Z), pos(JET_Z + length), 0.100 * k, 0.006 * k, WHITE);
+        b.glow(pos(0.90), k * 0.29, ion, 0.21 + 0.28 * power);
+        b.glow(pos(0.97), k * 0.16, ICE, 0.52);
     }
-}
 
-pub(super) fn draw(b: &mut Batch, center: Vec3, size: f32, rot: Quat, pose: Pose) {
-    let ship = Part { center, size, rot };
-    let p = |x, y, z| ship.at(x, y, z);
-    for s in [-1.0, 1.0] {
-        ship.wing(b, s, &pose);
+    pub fn draw(self, b: &mut Batch) {
+        self.cockpit(b);
+        for s in [-1., 1.] {
+            self.wing(b, s);
+            self.engine(b, s);
+        }
     }
-    ship.ball(b, p(0.0, -0.745, 0.026), vec3(0.776, 0.251, 0.601), COBALT);
-    ship.ball(
-        b,
-        p(0.0, -0.661, 0.060),
-        vec3(0.803, 0.229, 0.665),
-        0x49eeed,
-    );
-    ship.ball(b, p(0.0, -0.594, 0.047), vec3(0.817, 0.208, 0.706), CREAM);
-    ship.ball(b, p(0.0, -0.397, 0.057), vec3(0.402, 0.228, 0.342), COBALT);
-    ship.ball(
-        b,
-        p(0.0, -0.290, 0.080),
-        vec3(0.421, 0.121, 0.392),
-        0xff3766,
-    );
-    ship.star(b, p(0.0, -0.623, 0.793), 0.169, 0xf77d24);
-    ship.star(b, p(0.0, -0.623, 0.810), 0.108, GOLD);
-    b.rod(
-        p(-0.505, -0.459, 0.486),
-        p(0.505, -0.459, 0.486),
-        0.052 * size,
-        COBALT,
-    );
-    for s in [-1.0, 1.0] {
-        let wave = if s < 0.0 { 0.0 } else { pose.wave };
-        let x = 0.405 + 0.43 * wave + 0.048 * (pose.time * 11.0).sin() * wave;
-        let glove = p(x * s, -0.428 + 0.52 * wave, 0.485);
-        b.rod(p(0.309 * s, -0.35, 0.126), glove, 0.102 * size, SHELL);
-        ship.ball(b, glove, vec3(0.147, 0.139, 0.140), 0xfff8d9);
-        b.dot(
-            glove + rot * vec3(-s * 0.096, -0.017, 0.077) * size,
-            0.065 * size,
-            CREAM,
-        );
-    }
-    let bob = 0.023 * (pose.time * 6.0).sin() + 0.052 * pose.cheer - 0.07 * pose.hurt;
-    let head = Part {
-        center: p(-0.050 * pose.lean, bob, 0.054),
-        size,
-        rot: rot
-            * Quat::from_rotation_z(0.14 * pose.lean + 0.04 * (pose.time * 3.6).sin())
-            * Quat::from_rotation_y(0.12 * pose.look)
-            * Quat::from_rotation_x(-0.11 * pose.cheer),
-    };
-    head.helmet(b, &pose);
 }

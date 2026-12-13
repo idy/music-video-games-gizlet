@@ -37,12 +37,13 @@ for archive in archives:
             assert z.getinfo(profile["entry"]).external_attr >> 16 & 0o111
             assert b"libraylib.so.600" in exe
             for path in (root / "assets").rglob("*"):
-                if path.is_file() and path.suffix in (".ogg", ".json", ".ttf"):
+                if path.is_file() and path.suffix in (".ogg", ".json", ".ttf", ".pcm"):
                     assert z.read(str(path.relative_to(root))) == path.read_bytes(), path
         else:
             assert b"/sdk/input/1.js" in exe
             assert z.read("pulse_parade.wasm")[:4] == b"\0asm"
             data = z.read("pulse_parade.data")
-            for path in (root / "assets/audio").glob("*.ogg"):
+            for path in (root / "assets").rglob("*"):
+                if not path.is_file() or path.suffix not in (".ogg",".pcm"): continue
                 assert path.read_bytes() in data, path
-        print(f"{archive.name}: verified {len(checks)} hashes and 3 bundled recordings")
+        print(f"{archive.name}: verified {len(checks)} hashes and bundled music")

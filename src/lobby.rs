@@ -100,33 +100,65 @@ pub fn cover(b: &mut Batch, ui: &Ui, icon: bool) {
     if icon {
         backdrop(b, Track::Matter, 0.72, Vec3::ZERO, true);
         b.camera(vec3(0., 0., 10.), Vec3::ZERO, 28.);
-        mascot(b, Track::Matter, vec3(0., -0.35, 0.), 2.83, 0.5);
+        mascot(b, Track::Matter, vec3(0.17, -0.27, 0.), 2.63, 0.5);
         sparkle(b, vec3(-2.21, 1.66, 2.3), 0.31, MILK);
         sparkle(b, vec3(2.01, 1.87, 2.3), 0.22, GOLD);
         b.flush(ui.w, ui.h);
         return;
     }
-    backdrop(b, Track::Matter, 1.09, vec3(1.65, 0., 0.), true);
-    for (i, c) in [0xff6994, 0xffb63a, 0xffdc52, 0x40d6ca]
-        .into_iter()
-        .enumerate()
-    {
-        let y = -3.9 + i as f32 * 0.27;
-        b.quad(
-            vec3(-9., y, -2.6),
-            vec3(-9., y + 0.24, -2.6),
-            vec3(8., y + 2.73, -2.6),
-            vec3(8., y + 2.49, -2.6),
-            c,
+    reunion(b, ui, 0.58, true);
+    wordmark(ui, 93., 126., 1.45, false);
+    ui.text(94., 315., 23., "L A N T E R N S", 0xffefbc);
+}
+// The path ends at the point where the two bands of light meet the sun.
+fn reunion(b: &mut Batch, ui: &Ui, t: f32, art: bool) {
+    let x = if art { 1.76 } else { 1.94 };
+    let h = if art { 1.62 } else { 1.39 };
+    let eye = vec3(0., if art { 1.29 } else { 2.14 }, 10.);
+    b.camera(eye, vec3(0., if art { 1.80 } else { 1.55 }, 0.), 36.87);
+    crate::film::landscape(b, t, 0.85, 0.70, -3.6);
+    for j in 0..59 {
+        let k = j as f32;
+        let p = vec3(
+            (k * 4.777).sin() * 16.2 + 4.,
+            (k * 3.7 + t * 0.38).rem_euclid(13.) + 0.68,
+            -1.9 - (k * 6.57).rem_euclid(26.),
+        );
+        crate::film::lantern(
+            b,
+            p,
+            0.075 + 0.22 * (k * 3.4).cos().abs(),
+            0.54 + 0.46 * k.cos(),
         );
     }
-    mascot(b, Track::Spectrum, vec3(1.12, 1.62, -0.5), 1.40, 1.12);
-    mascot(b, Track::Penguin, vec3(3.77, 0.48, -0.15), 1.55, 0.37);
-    mascot(b, Track::Matter, vec3(1.34, -0.70, 1.0), 1.68, 1.12);
-    sparkle(b, vec3(-0.34, -1.26, 1.), 0.17, GOLD);
-    sparkle(b, vec3(3.38, 1.85, 1.), 0.15, MILK);
+    for side in [-1., 1.] {
+        let c = if side > 0. { GOLD } else { MINT };
+        let mut v = vec3(x + side * 0.56, 0.096, 0.29);
+        for j in 1..=48 {
+            let u = j as f32 / 48.;
+            let w = (0.050 + u * 0.045) * side;
+            let z = 0.29 + u * 6.;
+            let k = vec3(
+                x + side * (0.56 + 0.68 * u) + 0.4 * (u * 3.6 + t * 1.7).sin() * u,
+                0.098 + 0.012 * u,
+                z,
+            );
+            b.quad(
+                v - Vec3::X * w,
+                v + Vec3::X * w,
+                k + Vec3::X * w,
+                k - Vec3::X * w,
+                c,
+            );
+            if j % 4 == 0 {
+                b.glow(k, 0.25, c, 0.58);
+            }
+            v = k;
+        }
+    }
+    crate::matter::pair(b, vec3(x, h + if art { 0.02 } else { 0.25 }, 0.), h, t);
     b.flush(ui.w, ui.h);
-    wordmark(ui, 86., 120., 1.46, false);
+    ui.side_shade(0x0a0d32);
 }
 fn wordmark(ui: &Ui, x: f32, y: f32, k: f32, zh: bool) {
     let lines = if zh {
@@ -185,11 +217,37 @@ pub fn home(
     best: u32,
     duration: f32,
 ) {
-    show_hero(ui, b, id, t, age);
+    if id == Track::Matter {
+        reunion(b, ui, t, false);
+        ui.panel(
+            ui.left(),
+            339.,
+            ui.right() - ui.left(),
+            ui.bottom() - 339.,
+            0.,
+            0x101335,
+            203,
+        );
+    } else {
+        show_hero(ui, b, id, t, age);
+    }
     let c = id.color();
     ui.key(27., 19., "X", if zh { "设置" } else { "Settings" }, MINT);
+    ui.panel(497., 14., 123., 33., 14., INK, 190);
     ui.key(504., 19., "SELECT", if zh { "EN" } else { "中文" }, MILK);
     wordmark(ui, 164., 62., 1.17, zh);
+    ui.rect(187., 12., 264., 35., 16., 0x121535);
+    ui.key(
+        198.,
+        18.,
+        "START",
+        if zh {
+            "灯火之旅   三曲联奏"
+        } else {
+            "Story  /  Lanterns"
+        },
+        GOLD,
+    );
     let baseline = if zh { 227. } else { 207. };
     for j in 0..27 {
         let height = 4.
@@ -396,6 +454,52 @@ pub fn results(
         436.,
         "A",
         if zh { "再玩一次" } else { "Play again" },
+        GOLD,
+    );
+}
+
+pub fn story_end(ui: &Ui, b: &mut Batch, t: f32, zh: bool, points: u32, best: u32) {
+    reunion(b, ui, t, false);
+    ui.text(
+        164.,
+        85.,
+        23.,
+        if zh { "灯火之旅" } else { "LANTERNS" },
+        GOLD,
+    );
+    ui.fit_text(
+        164.,
+        130.,
+        44.,
+        282.,
+        if zh {
+            "我们到家了"
+        } else {
+            "HOME AT LAST"
+        },
+        MILK,
+    );
+    ui.text(
+        164.,
+        209.,
+        20.,
+        if zh { "三首歌总分" } else { "TOTAL SCORE" },
+        MINT,
+    );
+    ui.text(164., 235., 42., &format!("{points:07}"), MILK);
+    ui.text(
+        164.,
+        296.,
+        20.,
+        &format!("{}   {best:07}", if zh { "最高分" } else { "BEST" }),
+        GOLD,
+    );
+    ui.key(39., 434., "B", if zh { "选曲" } else { "Tracks" }, MILK);
+    ui.key(
+        472.,
+        434.,
+        "A",
+        if zh { "再出发" } else { "Play again" },
         GOLD,
     );
 }

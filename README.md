@@ -2,7 +2,7 @@
 
 [Play in the browser](https://gizlet.io/play/github.com/idy/music-video-games-gizlet) · [Get the Gizlet OS cartridge](https://gizlet.io/github.com/idy/music-video-games-gizlet) · [Releases](https://github.com/idy/music-video-games-gizlet/releases)
 
-![Pulse Parade with the runner, pilot and dance captain](store/cover.png)
+![Two runners holding hands at sunrise](store/cover.png)
 
 Three English songs, three little worlds, one offline rhythm arcade. Families can play a song in two to three minutes, sing along word by word and try to improve their best score. Every model, camera move and impact is rendered live. The cartridge carries all three Opus recordings and charts.
 
@@ -11,6 +11,16 @@ Three English songs, three little worlds, one offline rhythm arcade. Families ca
 | ![An ice runner smashing a wall](store/matter.png) | ![A photon pilot in the light tunnel](store/spectrum.png) | ![Penguins dancing on the ice](store/penguin.png) |
 | Change form and time an action at 66 gates. | Carve through 16 lanes and 23 gates across seven bands of light. | Land 207 notes, bring in the crew and freeze on cue. |
 
+## Lanterns · 灯火之旅
+
+Press **Start on the track screen** for a continuous eight-minute journey. Two paper lanterns drift apart. Run beside a golden partner, steer into an orbital sunrise and find your crew again on the ice. Watch for the prompt to send your own lantern with **A**. Four original, real-time scenes share a piano theme. Between them, instruments enter at the bridge and final bars of each recording.
+
+The story replenishes an empty gauge so a missed cue never cuts a chapter short. Its combined best score stays separate from the single-song records. During a cinematic, Start skips and B returns to track select. During a song, Start opens the pause menu.
+
+| On the river | Beyond the tunnel | Back together |
+| --- | --- | --- |
+| ![Paper lights](store/lanterns.png) | ![Orbit](store/orbit.png) | ![An embrace](store/embrace.png) |
+
 ## Play
 
 Choose a song and open its guide. Press A again to play, or Y to see a demonstration. Only manual runs record best scores. Use X from the song screen to adjust sound and chart delay. Positive delay moves the notes and judgments later. In the timing row, Left and Right adjust by 10 ms and A resets the delay. Press B or Start to save and return.
@@ -18,11 +28,11 @@ Choose a song and open its guide. Press A again to play, or Y to see a demonstra
 | Gizlet | Default keyboard | Action |
 | --- | --- | --- |
 | D-pad | Arrows or WASD | Choose a song or menu item. In Matter Run, Left selects ice, Down water, Up vapor and Right plasma. In Spectrum Slide tap Left or Right to change lane, or hold to steer. In Penguin Party Left flaps. |
-| A | Space, Enter or K | Confirm, smash, slide, jump, charge a ring or clap |
+| A | Space, Enter or K | Confirm, send a lantern, smash, slide, jump, charge a ring or clap |
 | B | Backspace or J | Back, open the pause menu or return to play |
 | L1 / R1 | Q / E | Previous / next song or left / right foot |
 | X / Y | I / U | Settings from track select / demo from the guide |
-| Select / Start | O / P | Switch interface language from track select / pause and resume |
+| Select / Start | O / P | Switch language / start Lanterns from track select, skip a scene, pause or resume |
 
 The left stick also navigates and steers. Controls use [gizlet/device-input](https://github.com/gizlet/device-input), including Launcher mappings and A/B swap. The interface follows GIZLET_LANG on first launch. Progress is stored under GIZLET_SAVE_DIR, locally in save/ on desktop, or through the web player's profile bridge.
 
@@ -54,6 +64,7 @@ web/node_modules/.bin/playwright install chromium
 
 - src/main.rs and src/app.rs handle lifecycle, controls, settings and saves. src/arcade.rs coordinates the three independent games in src/matter, src/spectrum and src/penguin.
 - src/sound.rs decodes Opus ahead of the callback, trims encoder delay and mixes synthesized percussion and pitched feedback. The song clock follows consumed PCM frames. src/game.rs interpolates real beat intervals and reads the aligned words in assets/charts.
+- src/film.rs stages four shots on a river. scripts/score.py synthesizes the score. To regenerate the shipped music, install FFmpeg with libopus and run `uv run --with numpy --with scipy python scripts/score.py`.
 - src/stage.rs streams geometry through four rotating GPU buffers. The GLSL pair shades toys and renders additive halos. src/lobby.rs and src/hud.rs draw the album, transport, results and lyrics.
 - After changing translated strings, run `python3 scripts/glyphs.py`. Run `./store/capture.sh` to regenerate the icon, cover and screenshots from live scenes.
 - Run `PULSE_NO_MSAA=1 PULSE_SIZE=640x480 PULSE_BENCH=600 ./scripts/dev.sh run` for an uncapped scene benchmark. Use `PULSE_SIZE=640x480 PULSE_SOAK=1 ./scripts/dev.sh run` for all songs at normal speed with the sound output muted after mixing. This reports frame times, cursor drift against elapsed time and buffer underruns. Desktop numbers do not measure physical speaker latency or the handheld GPU.

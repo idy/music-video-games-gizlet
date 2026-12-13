@@ -96,9 +96,10 @@ fn note(ui: &Ui, lane: usize, k: f32, flags: u32) {
 }
 
 impl Game {
-    fn rail_and_pad(&self, f: &Frame, ui: &Ui, lane: usize) {
-        let at = rail(lane, 1.0);
-        let high = rail(lane, 0.0);
+    fn rail_and_pad(&self, f: &Frame, ui: &Ui, lane: usize, offset: f32) {
+        let shift = Vec2::X * if lane < 2 { -offset } else { offset };
+        let at = rail(lane, 1.0) + shift;
+        let high = rail(lane, 0.0) + shift;
         let color = COLORS[lane];
         let age = f.t - self.hit[lane];
         let hit = fade(age, 0.32);
@@ -127,7 +128,7 @@ impl Game {
         for j in 0..4 {
             let progress = if locked { 0.0 } else { f.beat.rem_euclid(1.0) };
             let k = (progress + j as f32) * 0.25;
-            let p = rail(lane, k);
+            let p = rail(lane, k) + shift;
             ui.disc(p.x, p.y, 2.3, light);
         }
 
@@ -188,8 +189,20 @@ impl Game {
     }
 
     pub(super) fn guides(&self, f: &Frame, ui: &Ui) {
-        for lane in 0..4 {
-            self.rail_and_pad(f, ui, lane);
+        // There are no chart notes during the break or the closing bow.
+        // Let the four rails slide out, revealing the full horizon.
+        let hide = passage(
+            f.t,
+            FREEZE - 0.38,
+            FREEZE + 0.12,
+            FEVER - 0.59,
+            FEVER - 0.06,
+        )
+        .max(smooth((f.t - GRAND + 0.13) / 0.49));
+        if hide < 1.0 {
+            for lane in 0..4 {
+                self.rail_and_pad(f, ui, lane, (177.0 - ui.left()) * hide);
+            }
         }
         let notes = &f.song.notes;
         let end = notes.partition_point(|n| n.t <= f.t + LEAD);
@@ -212,20 +225,26 @@ impl Game {
             say("Step on the beat!", "跟着节拍踏步", WHITE, 363.0, 222.0);
         } else if (FREEZE..SWAY).contains(&t) {
             if self.freeze == Freeze::Broken {
-                say("You moved!", "动啦", 0xff849b, 57.0, 180.0);
+                say("You moved!", "动啦", 0xff849b, 68.0, 180.0);
             } else {
-                say("Freeze! Hands off!", "定住！别按键", 0xacfaff, 57.0, 244.0);
+                say("Freeze! Hands off!", "定住！别按键", 0xacfaff, 68.0, 244.0);
             }
         } else if (SWAY..REST).contains(&t) && self.freeze == Freeze::Held {
-            say("Frozen!  +1000", "定住了  +1000", 0xffed80, 57.0, 208.0);
-        } else if (REST..FEVER).contains(&t) {
-            say("Take a rest", "休息一下", WHITE, 57.0, 164.0);
+            say("Frozen!  +1000", "定住了  +1000", 0xffed80, 68.0, 208.0);
+        } else if (REST..FEVER - 0.83).contains(&t) {
+            ui.text(
+                320.0,
+                70.0,
+                21.0,
+                if f.zh { "休息一下" } else { "Take a rest" },
+                0xc9edff,
+            );
         } else if (FEVER..LAST_CHORUS - 0.66).contains(&t) {
             say(
                 &format!("Tap fast!  {}", self.frenzy),
                 &format!("快速连按  {}", self.frenzy),
                 0xffda57,
-                57.0,
+                68.0,
                 186.0,
             );
         }

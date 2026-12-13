@@ -6,7 +6,7 @@ mod course;
 mod gate;
 mod runner;
 
-pub use runner::mascot;
+pub use runner::{mascot, pair};
 
 const ICE: usize = 0;
 const WATER: usize = 1;
@@ -193,7 +193,12 @@ impl Game {
 
     pub fn draw(&self, f: &Frame, b: &mut Batch, run: &Run) {
         let track = course::Track::new(self.distance, self.pace, f, run);
-        track.draw(b, f);
+        let lift = if self.action.form == VAPOR {
+            self.action.weight(f.t)
+        } else {
+            0.
+        };
+        track.draw(b, f, lift);
         for (i, note) in f.song.notes.iter().enumerate().skip(self.next) {
             if self.approach[i] == 0. {
                 break;
@@ -219,7 +224,7 @@ impl Game {
                 gate::draw(b, Vec3::ZERO, hit.form, false, f.t, Some(hit));
             }
         }
-        runner::draw(b, self, f, run);
+        runner::draw(b, self, f, run, &track);
     }
 
     pub fn hud(&self, f: &Frame, ui: &Ui, run: &Run) {

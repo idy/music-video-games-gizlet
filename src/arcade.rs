@@ -1,6 +1,9 @@
 use crate::{game::*, matter, penguin, spectrum, stage::Batch, ui::Ui};
 use glam::Vec3;
 
+pub fn closing(id: Track) -> f32 {
+    [117.55, 149.4, 132.82][id as usize]
+}
 pub enum Mode {
     Matter(matter::Game),
     Spectrum(spectrum::Game),
@@ -49,6 +52,29 @@ impl Session {
         }
         let tris = b.triangles();
         b.flush(ui.w, ui.h);
+        if f.t > closing(self.id) {
+            let a = ((f.t - closing(self.id)) / 0.78).clamp(0., 1.);
+            let h = a * a * (3. - 2. * a) * 38.;
+            ui.panel(
+                ui.left(),
+                ui.top(),
+                ui.right() - ui.left(),
+                h,
+                0.,
+                0x060916,
+                248,
+            );
+            ui.panel(
+                ui.left(),
+                ui.bottom() - h,
+                ui.right() - ui.left(),
+                h,
+                0.,
+                0x060916,
+                248,
+            );
+            return tris;
+        }
         match &self.mode {
             Mode::Matter(g) => g.hud(&f, ui, run),
             Mode::Spectrum(g) => g.hud(&f, ui, run),

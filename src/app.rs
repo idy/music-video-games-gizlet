@@ -1,3 +1,4 @@
+use crate::film::{self, Scene, REEL};
 use crate::{arcade::Session, game::*, lobby, sound::Audio, stage::Batch, ui::*};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -9,6 +10,7 @@ pub struct Save {
     pub mute: bool,
     pub offset: i32,
     pub album: usize,
+    pub journey_best: u32,
 }
 impl Save {
     fn path() -> PathBuf {
@@ -53,6 +55,9 @@ impl Save {
         s
     }
     fn write(&self) {
+        if cfg!(test) {
+            return;
+        }
         let path = Self::path();
         let tmp = path.with_extension("tmp");
         if let Some(d) = path.parent() {
@@ -80,6 +85,8 @@ pub enum Screen {
     Play,
     Pause,
     Results,
+    Film,
+    Hold,
     Settings,
     Quit,
     Error,
@@ -94,6 +101,11 @@ pub struct App {
     pub age: f32,
     pub choice: usize,
     pub quit: bool,
+    pub journey: bool,
+    scene: Scene,
+    sent: Option<f32>,
+    journey_score: u32,
+    assisted: bool,
 }
 fn dir(pad: &Pad) -> isize {
     (pad.hit(Key::Right) || pad.hit(Key::Down)) as isize
@@ -120,6 +132,11 @@ impl App {
             age: 2.,
             choice: 0,
             quit: false,
+            journey: false,
+            scene: Scene::Pier,
+            sent: None,
+            journey_score: 0,
+            assisted: false,
         }
     }
     pub fn id(&self) -> Track {
@@ -131,11 +148,13 @@ impl App {
         self.choice = 0;
     }
     fn home(&mut self) {
+        self.journey = false;
         self.audio.stop(true);
         self.audio.sfx(13);
         self.go(Screen::Home);
     }
     fn play(&mut self, demo: bool) {
+        self.assisted = false;
         let id = self.id();
         self.session = Session::new(id, &self.songs[self.save.album], demo);
         if let Err(e) = self.audio.start(id) {
@@ -145,7 +164,39 @@ impl App {
         }
         self.go(Screen::Play);
     }
+    fn interlude(&mut self, scene: Scene) {
+        self.audio.stop(false);
+        self.scene = scene;
+        self.sent = None;
+        if self.audio.cue_scene(scene.name()).is_err() {
+            self.go(Screen::Error);
+            return;
+        }
+        self.go(Screen::Film);
+    }
+    fn start_story(&mut self) {
+        self.journey = true;
+        self.save.album = 0;
+        self.journey_score = 0;
+        self.interlude(Scene::Pier);
+    }
+    fn next_act(&mut self) {
+        if self.scene == Scene::Dawn {
+            self.audio.stop(true);
+            self.save.journey_best = self.save.journey_best.max(self.journey_score);
+            self.save.write();
+            self.go(Screen::Results);
+        } else {
+            self.save.album = self.scene as usize;
+            self.play(false);
+        }
+    }
     fn finish(&mut self) {
+        if self.journey {
+            self.journey_score += self.session.run.score;
+            self.interlude(REEL[self.save.album + 1]);
+            return;
+        }
         let run = &self.session.run;
         self.audio.stop(false);
         self.audio.sfx(if run.energy > 0. { 14 } else { 8 });
@@ -165,6 +216,11 @@ impl App {
     pub fn tick(&mut self, p: &Pad, dt: f32, focused: bool) {
         self.time += dt;
         self.age += dt;
+        if !focused && self.screen == Screen::Film {
+            self.audio.pause(true);
+            self.go(Screen::Hold);
+            return;
+        }
         if !focused && self.screen == Screen::Play {
             self.audio.pause(true);
             self.go(Screen::Pause);
@@ -192,7 +248,9 @@ impl App {
                     self.go(Screen::Quit);
                 } else if p.hit(Key::X) {
                     self.go(Screen::Settings);
-                } else if a || start {
+                } else if start {
+                    self.start_story();
+                } else if a {
                     self.save.write();
                     self.audio.sfx(13);
                     self.go(Screen::Guide);
@@ -216,6 +274,46 @@ impl App {
                     self.home();
                 } else if a || start || p.hit(Key::Y) {
                     self.play(p.hit(Key::Y));
+                }
+            }
+            Screen::Film => {
+                if b {
+                    self.home();
+                    return;
+                }
+                if start {
+                    self.next_act();
+                    return;
+                }
+                if a && self.scene == Scene::Dawn
+                    && (3.2..7.8).contains(&self.audio.t)
+                    && self.sent.is_none()
+                {
+                    self.sent = Some(self.audio.t);
+                    self.audio.sfx(13);
+                }
+                #[cfg(target_os = "emscripten")]
+                {
+                    unsafe extern "C" {
+                        fn pulse_audio_ready(zh: i32) -> i32;
+                    }
+                    if unsafe { pulse_audio_ready(self.save.zh as i32) } == 0 {
+                        return;
+                    }
+                }
+                match self.audio.step(dt) {
+                    Ok(_) if self.audio.interrupted() => self.go(Screen::Hold),
+                    Ok(t) if t >= self.scene.duration() - 0.001 => self.next_act(),
+                    Err(_) => self.go(Screen::Error),
+                    _ => {}
+                }
+            }
+            Screen::Hold => {
+                if b {
+                    self.home()
+                } else if a || start {
+                    self.audio.pause(false);
+                    self.go(Screen::Film)
                 }
             }
             Screen::Play => {
@@ -248,6 +346,10 @@ impl App {
                 if let Some(id) = self.session.run.sound {
                     self.audio.sfx(id)
                 }
+                if self.journey && self.session.run.energy <= 0. {
+                    self.session.run.energy = 0.55;
+                    self.assisted = true;
+                }
                 if self.session.run.energy <= 0. || pos >= song.duration - 0.001 {
                     self.finish();
                 }
@@ -267,7 +369,11 @@ impl App {
                 if b {
                     self.home();
                 } else if a || start {
-                    self.play(false);
+                    if self.journey {
+                        self.start_story();
+                    } else {
+                        self.play(false);
+                    }
                 }
             }
             Screen::Settings => {
@@ -306,7 +412,11 @@ impl App {
             }
             Screen::Error => {
                 if a {
-                    self.play(self.session.demo)
+                    if self.journey {
+                        self.start_story();
+                    } else {
+                        self.play(self.session.demo)
+                    }
                 } else if b {
                     self.home()
                 }
@@ -321,8 +431,53 @@ impl App {
         let pick = |en, cn| if zh { cn } else { en };
         let mut tris = 0;
         match self.screen {
+            Screen::Film | Screen::Hold => {
+                film::draw(b, ui, self.scene, self.audio.t, zh, self.sent);
+                if self.screen == Screen::Hold {
+                    lobby::dialog(
+                        ui,
+                        pick("PAUSED", "暂停"),
+                        &[pick("A  Resume    B  Back", "A  继续    B  返回")],
+                        0,
+                        id.color(),
+                    );
+                }
+            }
             Screen::Play | Screen::Pause => {
                 tris = self.session.render(&self.songs[i], zh, b, ui);
+                if self.journey && self.screen == Screen::Play {
+                    if self.session.t < 2.55 {
+                        let line = match id {
+                            Track::Matter => {
+                                pick("D-pad to change   /   A to act", "方向键变身   按 A 踩拍")
+                            }
+                            Track::Spectrum => pick(
+                                "Left and right   /   Catch the light",
+                                "左右滑行   收集星光",
+                            ),
+                            Track::Penguin => pick(
+                                "L1   Left   A   R1    /   Dance",
+                                "L1   左   A   R1    跟着跳舞",
+                            ),
+                        };
+                        ui.panel(102., 74., 436., 42., 14., INK, 213);
+                        ui.text(320., 83., 23., line, MILK);
+                    } else if self.session.t < crate::arcade::closing(id)
+                        && !(id == Track::Penguin && (95.4..100.38).contains(&self.session.t))
+                    {
+                        let sign = if self.assisted {
+                            pick("REKINDLED", "重新点亮")
+                        } else {
+                            pick("STORY", "旅程")
+                        };
+                        ui.panel(275., 46., 90., 15., 5., INK, 192);
+                        ui.text(320., 46., 14., sign, GOLD);
+                    }
+                    let left = self.songs[i].duration - self.session.t;
+                    let w = (1. - (left / 0.82).clamp(0., 1.))
+                        .max((1. - self.session.t / 0.75).max(0.));
+                    ui.tint(0x060916, (w * w * 255.) as u8);
+                }
                 if self.screen == Screen::Pause {
                     lobby::dialog(
                         ui,
@@ -351,6 +506,14 @@ impl App {
                 }
             }
             Screen::Guide => lobby::guide(ui, b, id, self.time, zh),
+            Screen::Results if self.journey => lobby::story_end(
+                ui,
+                b,
+                self.time,
+                zh,
+                self.journey_score,
+                self.save.journey_best,
+            ),
             Screen::Results => lobby::results(
                 ui,
                 b,
@@ -429,6 +592,81 @@ impl App {
                 }
             }
         }
+        if !self.journey
+            && self.screen == Screen::Play
+            && self.session.t > crate::arcade::closing(id)
+        {
+            let out = ((self.session.t - self.songs[i].duration + 0.60) / 0.60).clamp(0., 1.);
+            ui.tint(0xffe4b9, (232. * out * out) as u8);
+        }
+        if matches!(
+            self.screen,
+            Screen::Home | Screen::Guide | Screen::Results | Screen::Play
+        ) && self.age < 0.32
+        {
+            let d = (1. - self.age / 0.32).powi(3);
+            let clear =
+                self.screen == Screen::Results && !self.journey && self.session.run.energy > 0.;
+            ui.tint(
+                if clear { 0xffe4b9 } else { 0x070a21 },
+                (if clear { 238. } else { 180. } * d) as u8,
+            );
+        }
         tris
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn lanterns_play_to_dawn_and_never_replace_a_solo_score() {
+        let mut app = App::new(true);
+        let blank = Pad::default();
+        let start = Pad::press(&[Key::Start]);
+        app.save.best = [800, 200, 900];
+        app.tick(&start, 0.016, true);
+        assert_eq!(app.screen, Screen::Film);
+        app.tick(&blank, 0.01, false);
+        assert_eq!(app.screen, Screen::Hold);
+        app.tick(&Pad::press(&[Key::A]), 0.01, true);
+        let mut chapters = vec![];
+        let mut songs = vec![];
+        let mut sent = false;
+        for _ in 0..30000 {
+            match app.screen {
+                Screen::Film => {
+                    if chapters.last() != Some(&app.scene) {
+                        chapters.push(app.scene);
+                    }
+                    if app.scene == Scene::Dawn && app.audio.t > 4.2 && !sent {
+                        app.tick(&Pad::press(&[Key::A]), 0.016, true);
+                        assert!(app.sent.is_some());
+                        sent = true;
+                    }
+                }
+                Screen::Play => {
+                    if songs.last() != Some(&app.id()) {
+                        songs.push(app.id());
+                    }
+                }
+                Screen::Results => break,
+                _ => panic!("Unexpected state {:?}", app.screen),
+            }
+            app.tick(&blank, 1. / 60., true);
+        }
+        assert!(sent);
+        assert_eq!(app.screen, Screen::Results);
+        assert_eq!(chapters, REEL);
+        assert_eq!(songs, TRACKS);
+        assert_eq!(app.save.best, [800, 200, 900]);
+        app.tick(&start, 0.016, true);
+        app.tick(&start, 0.016, true);
+        assert_eq!(app.screen, Screen::Play);
+        app.tick(&start, 0.016, true);
+        app.tick(&Pad::press(&[Key::Up]), 0.016, true);
+        app.tick(&Pad::press(&[Key::A]), 0.016, true);
+        assert!(!app.journey);
+        assert_eq!(app.screen, Screen::Home);
     }
 }

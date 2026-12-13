@@ -2,6 +2,10 @@
 
 Meet a water drop on rocket skates, a photon pilot and a penguin who can get a whole ice floe dancing. Each song takes about two minutes. Select a track, press A to read its controls, then press A again to start. Y on the guide plays a demonstration.
 
+## Lanterns
+
+Press **Start** on the track screen to follow a pair of paper lights through all three songs. A scarf, a shooting star and a familiar tune connect the chapters. An empty gauge refills in story mode. Your total has its own record. When the two boats meet, press A to send your light. During a scene press Start to skip or B to leave.
+
 ## Matter Run
 
 Start as water. Slide through the first two gates with A, then switch to ice with Left to smash the wall. Up turns you into vapor to jump. Right turns you into plasma to charge a ring. Down brings back water. Time A at the gate to build speed. A string of misses can bring you to a stop.

@@ -2,6 +2,7 @@
 //! the rider's roll, so increasing the lane always turns the craft to the right.
 use crate::prelude::*;
 
+mod orbit;
 mod pilot;
 mod tunnel;
 
@@ -282,44 +283,34 @@ impl Game {
         let field = tunnel::Field::new(self, f, run);
         field.draw(b, self, f, run);
 
-        let ending = smooth((f.t - 148.4) * 0.65);
-        let last = self.contacts[0];
-        let cheer = last.map_or(0.0, |c| {
-            if c.perfect {
-                1.0 - smooth((f.t - c.when) / 0.31)
-            } else {
-                0.0
-            }
-        });
-        let look = f.song.notes.get(self.next).map_or(0.0, |note| {
-            (delta(self.steering.lane, note.lane as f32) * 0.6).clamp(-1.0, 1.0)
-        });
-        let roll = (self.steering.lane - self.camera) * STEP;
-        let orbit = ORBIT - 1.10 * ending - 0.065 * f.pulse - 0.10 * run.impact;
-        let center = vec3(0.0, 0.04 * (f.t * 4.0).sin(), PLANE)
-            + radial(self.steering.lane - self.camera) * orbit;
-        let rot =
-            Quat::from_rotation_z(roll - 0.46 * self.lean + 0.25 * run.hurt * (f.t * 49.0).sin())
-                * Quat::from_rotation_y(0.24 * self.lean)
-                * Quat::from_rotation_x(-0.15 + 0.15 * cheer);
-        let size = 0.89 + 0.36 * ending + 0.03 * run.impact;
-        let jets = [-1.0, 1.0].map(|s| center + rot * vec3(0.888 * s, -0.645, 0.456) * size);
-        field.trails(b, self, f, jets);
-        pilot::draw(
-            b,
+        // Chase the glider through its bank. The tail drifts outward first,
+        // then the nose lines up with the new lane as the camera catches up.
+        let rise = smooth((f.t - 148.62) / 2.70);
+        let spread = smooth((f.t - 148.86) / 2.15);
+        let drift = (f.t - 149.) * 1.05;
+        let lane = self.steering.lane - self.camera;
+        let turn = self.lean * (1. - rise) + rise * 0.39 * drift.sin();
+        let bank = 0.33 * lane * STEP - 0.74 * turn + run.hurt * (f.t * 49.).sin() * 0.25;
+        let thrust = (0.22 + 0.49 * self.boost + 0.21 * f.pulse + 0.31 * run.impact).min(1.);
+        let orbit = ORBIT - 0.055 * f.pulse - 0.09 * run.impact - 0.42 * rise;
+        let center =
+            vec3(0.51 * drift.cos() * rise, 0.038 * (f.t * 4.).sin(), PLANE) + radial(lane) * orbit;
+        let pitch = 0.35 - 0.085 * run.impact + 0.045 * turn.abs() + 0.06 * drift.sin() * rise;
+        let craft = pilot::Glider {
             center,
-            size,
-            rot,
-            pilot::Pose {
-                time: f.t,
-                look,
-                lean: self.lean,
-                cheer,
-                hurt: run.hurt,
-                boost: self.boost,
-                wave: ending,
-            },
-        );
+            size: 0.874 - 0.092 * rise + 0.025 * run.impact,
+            time: f.t,
+            turn,
+            thrust,
+            spread,
+            hurt: run.hurt,
+            rot: Quat::from_rotation_z(bank)
+                * Quat::from_rotation_y(-0.36 * turn)
+                * Quat::from_rotation_x(pitch),
+        };
+        field.trails(b, self, f, craft);
+        orbit::companion(b, f.t, center);
+        craft.draw(b);
     }
 
     pub fn hud(&self, f: &Frame, ui: &Ui, _run: &Run) {
@@ -416,7 +407,7 @@ impl Game {
         let count = distance.abs().round().clamp(1.0, 3.0) as i32;
         for (width, c) in [(12.0, INK), (6.0, color)] {
             for i in 0..count {
-                let x = 320.0 + side * (128.0 + 15.5 * i as f32 + 4.0 * f.pulse);
+                let x = 320.0 + side * (163.0 + 15.5 * i as f32 + 4.0 * f.pulse);
                 ui.disc(x + side * 9.5, 344.0, width * 0.5, c);
                 for y in [-11.0, 11.0] {
                     ui.line(x, 344.0 + y, x + side * 9.5, 344.0, width, c);
@@ -428,24 +419,20 @@ impl Game {
 }
 
 pub fn mascot(b: &mut Batch, center: Vec3, size: f32, time: f32) {
-    let rot = Quat::from_rotation_z(0.08 * (time * 2.6).sin() - 0.08)
-        * Quat::from_rotation_y(0.20 * (time * 1.9).sin())
-        * Quat::from_rotation_x(-0.12);
-    pilot::draw(
-        b,
+    let rot = Quat::from_rotation_z(0.215 + 0.11 * (time * 1.75).sin())
+        * Quat::from_rotation_y(0.411 + 0.177 * (time * 1.07).sin())
+        * Quat::from_rotation_x(0.91);
+    pilot::Glider {
         center,
-        size,
+        size: size * 0.80,
+        time,
+        turn: 0.095,
+        thrust: 0.74,
+        spread: 0.,
+        hurt: 0.,
         rot,
-        pilot::Pose {
-            time,
-            look: 0.35 * time.sin(),
-            lean: 0.13,
-            cheer: 0.0,
-            hurt: 0.0,
-            boost: 0.7,
-            wave: 1.0,
-        },
-    );
+    }
+    .draw(b);
 }
 
 #[cfg(test)]

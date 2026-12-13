@@ -28,6 +28,8 @@ Started with [gizlet/skill](https://github.com/gizlet/skill) at 80a952f653df8349
 
 ## Art and timing
 
-The three full tracks and charts ship inside the cartridge. Do not fetch media at build or play time. Drive choreography, judgments and lyrics from music time. Preserve manual high scores when running demonstrations. Benchmark dense sections before changing quality.
+The three full tracks, the Lanterns score and all charts ship inside the cartridge. Do not fetch media at build or play time. Drive choreography, judgments and lyrics from music time. Preserve manual high scores when running demonstrations. Benchmark dense sections before changing quality.
 
 Run `python3 scripts/glyphs.py` after changing Chinese strings. Run `cargo fmt --check` and `cargo clippy --locked --all-targets` before release. Regenerate artwork via `./store/capture.sh`. See the README for the playback soak and for the distinction between desktop evidence and R36S measurements.
+
+Keep the story score separate from solo results. Test the four scenes and three games in order, including the final lantern action, loss of focus and skipping. Changes to scripts/score.py require regenerating assets/score locally.

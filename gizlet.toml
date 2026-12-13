@@ -4,14 +4,14 @@ name = "Pulse Parade"
 kind = "app"
 category = "game"
 platform = "native"
-description = "Transform on the beat, surf a spectrum of light and lead a penguin dance crew in three offline 3D music games."
+description = "Follow two paper lanterns home through a sky race, a flight beyond the spectrum and a penguin dance under the aurora. Play three offline 3D rhythm games separately or together in Lanterns."
 subcategories = ["arcade", "casual", "action"]
-color = "#2453BB"
+color = "#292958"
 license = "MIT"
 runtime = 1
 icon = "store/icon.png"
 cover = "store/cover.png"
-screenshots = ["store/matter.png", "store/spectrum.png", "store/penguin.png", "store/vapor.png", "store/home.png"]
+screenshots = ["store/matter.png", "store/spectrum.png", "store/penguin.png", "store/lanterns.png", "store/vapor.png", "store/orbit.png", "store/embrace.png", "store/home.png"]
 
 [about]
 en = "store/about.en.md"
@@ -21,7 +21,7 @@ zh-CN = "store/about.zh-CN.md"
 zh-CN = "音乐宇宙"
 
 [descriptions]
-zh-CN = "踩着鼓点变身闯关，沿着光谱隧道冲浪，再带领企鹅跳一支舞。三首英文歌，三款离线 3D 音游。"
+zh-CN = "和金色伙伴跑过云海，穿越光谱迎接日出，在极光下与企鹅共舞。按 Start 开启《灯火之旅》，用三首歌和两盏河灯，讲一个回家的故事。全程离线。"
 
 [[packages]]
 target = "aarch64-unknown-linux-gnu"
@@ -40,8 +40,8 @@ actions = { zh-CN = "选择、变身、转向或拍翅" }
 
 [[controls]]
 button = "a"
-action = "Confirm, perform or clap"
-actions = { zh-CN = "确认、行动或拍手" }
+action = "Confirm, perform, clap or send a lantern"
+actions = { zh-CN = "确认、行动、拍手或放河灯" }
 
 [[controls]]
 button = "b"
@@ -50,8 +50,8 @@ actions = { zh-CN = "返回" }
 
 [[controls]]
 button = "start"
-action = "Pause or resume"
-actions = { zh-CN = "暂停或继续" }
+action = "Start Lanterns, skip a scene or pause and resume"
+actions = { zh-CN = "开启灯火之旅、跳过剧情、暂停或继续" }
 
 [[controls]]
 button = "select"
@@ -60,13 +60,13 @@ actions = { zh-CN = "切换语言" }
 
 [[controls]]
 button = "l"
-action = "Left foot"
-actions = { zh-CN = "左脚" }
+action = "Previous song or left foot"
+actions = { zh-CN = "上一曲或左脚" }
 
 [[controls]]
 button = "r"
-action = "Right foot"
-actions = { zh-CN = "右脚" }
+action = "Next song or right foot"
+actions = { zh-CN = "下一曲或右脚" }
 
 [[controls]]
 button = "x"
