@@ -1,4 +1,12 @@
 addToLibrary({
+  pulse_zh() { return navigator.language.startsWith("zh") ? 1 : 0; },
+  pulse_active() { return globalThis.gizletInput.active() ? 1 : 0; },
+  pulse_state(name, time, score, cursor) {
+    const game = Module.canvas;
+    game.dataset.time = String(time); game.dataset.score = String(score); game.dataset.cursor = String(cursor);
+    const value = UTF8ToString(name);
+    if (game.dataset.screen !== value) globalThis.pulseScreen(value, value === "Pause");
+  },
   pulse_screen_pixels(axis) {
     const viewport = globalThis.gizletViewport;
     if (viewport) return axis === 0 ? viewport.pixelWidth : viewport.pixelHeight;

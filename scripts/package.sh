@@ -1,5 +1,5 @@
 #!/bin/sh
-# scripts/package.sh [OUT] [TARGET]: builds Overeaten for TARGET (aarch64 Gizlet OS by default, a
+# scripts/package.sh [OUT] [TARGET]: builds Pulse Parade for TARGET (aarch64 Gizlet OS by default, a
 # desktop target, or wasm32-unknown-emscripten for the web) and assembles the app folder
 # (dist/pulse-parade by default) and its .gzl.
 #

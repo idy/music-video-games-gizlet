@@ -11,7 +11,7 @@ license = "MIT"
 runtime = 1
 icon = "store/icon.png"
 cover = "store/cover.png"
-screenshots = ["store/matter.png", "store/spectrum.png", "store/penguin.png"]
+screenshots = ["store/matter.png", "store/spectrum.png", "store/penguin.png", "store/vapor.png", "store/home.png"]
 
 [about]
 en = "store/about.en.md"
@@ -59,11 +59,21 @@ action = "Change language"
 actions = { zh-CN = "切换语言" }
 
 [[controls]]
-button = "l1"
+button = "l"
 action = "Left foot"
 actions = { zh-CN = "左脚" }
 
 [[controls]]
-button = "r1"
+button = "r"
 action = "Right foot"
 actions = { zh-CN = "右脚" }
+
+[[controls]]
+button = "x"
+action = "Sound, language and timing"
+actions = { zh-CN = "声音、语言与节拍校准" }
+
+[[controls]]
+button = "y"
+action = "Watch a demo on the song guide"
+actions = { zh-CN = "在玩法介绍中观看演示" }

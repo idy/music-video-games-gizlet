@@ -18,7 +18,7 @@ cargo rustc --release --locked --target "$target" --bin pulse-parade -- \
   -C link-arg=-sALLOW_MEMORY_GROWTH=1 -C link-arg=-sSTACK_SIZE=4194304 \
   -C link-arg=-sGL_ENABLE_GET_PROC_ADDRESS=1 -C link-arg=-sUSE_GLFW=3 \
   -C link-arg=--preload-file -C link-arg=assets@/assets
-cp "target/$target/release/pulse-parade.wasm" dist/web/
+cp "target/$target/release/pulse_parade.wasm" dist/web/
 cp "target/$target/release/pulse-parade.js" dist/web/game.js
 find "target/$target/release" -name 'pulse_parade*.data' -o -name 'pulse-parade*.data' | while read -r path; do cp "$path" dist/web/; done
 cp web/{player.js,handheld.js,handheld.css,index.html} dist/web/

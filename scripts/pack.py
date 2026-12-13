@@ -2,7 +2,6 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
-import subprocess
 import sys
 import tomllib
 import zipfile
@@ -13,15 +12,13 @@ target = sys.argv[2]
 spec = tomllib.loads(Path("gizlet.toml").read_text(encoding="utf-8"))
 package, = (item for item in spec["packages"] if item["target"] == target)
 
-manifest = {"schema": 1}
+manifest = {"schema": 3, "kind": spec["kind"], "platform": spec["platform"]}
 for key in ("id", "name", "names", "version", "description", "descriptions", "runtime", "color"):
     manifest[key] = spec[key]
 for key in ("target", "tier", "entry"):
     manifest[key] = package[key]
 manifest["icon"] = "icon.png"
-metadata = json.loads(subprocess.check_output([
-    "cargo", "metadata", "--locked", "--format-version=1", "--filter-platform", target,
-]))
+shutil.copyfile("ASSETS.md", app / "licenses" / "credits.md")
 shutil.copyfile(spec["icon"], app / manifest["icon"])
 (app / "manifest.json").write_text(
     json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
