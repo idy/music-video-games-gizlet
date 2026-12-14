@@ -17,12 +17,12 @@
 | ![Four lanes against a computer opponent](store/battle.png) | ![An ice runner breaking through a gate](store/matter.png) |
 | Outscore a computer rival on your device. From left to right, the lanes use **L1, Left, A, R1**. Press both buttons together for a chord. | Pick the right form for each gate, then hit **A** on the beat. **Left** selects ice, **Down** water, **Up** vapor and **Right** plasma. |
 | **Spectrum Slide** | **Penguin Party** |
-| ![A point of light tracing a curve inside the spectrum tunnel](store/spectrum.png) | ![A penguin in headphones leading two friends on the ice](store/penguin.png) |
+| ![A glowing beam curving inside the spectrum tunnel](store/spectrum.png) | ![A penguin in headphones leading two friends on the ice](store/penguin.png) |
 | Tap **Left / Right** to change lanes or hold to steer. Collect stars and aim for the gaps in the gates. | Step with **L1 / R1**, flap with **Left** and clap with **A**. Land paired notes together and keep hitting cues to grow your dance crew. |
 
 ## Try the controls before a run
 
-Press **A** on a song to open its guide. In Rhythm Battle and Penguin Party, press **X** to rehearse with the selected recording. Use **L1, Left, A, R1** to try the instruments or dance moves. Both buttons of a chord light at once. Press **Start** for a scored run from the beginning or **X** to end practice. In Spectrum Slide the guide lets you steer a single point of light left and right with the D-pad. Practice never updates a record or consumes a note from the next run.
+Press **A** on a song to open its guide. In Rhythm Battle and Penguin Party, press **X** to rehearse with the selected recording. Use **L1, Left, A, R1** to try the instruments or dance moves. Both buttons of a chord light at once. Press **Start** for a scored run from the beginning or **X** to end practice. In Spectrum Slide the guide lets you steer a beam of light left and right with the D-pad. Practice never updates a record or consumes a note from the next run.
 
 ## Four bodies, four moves
 
@@ -113,7 +113,7 @@ web/node_modules/.bin/playwright install chromium
 
 - `src/main.rs` and `src/app.rs` handle lifecycle, controls, settings and saves. `src/atlas.rs` draws the planets and song picker. `src/library.rs` selects each arrangement and reads the small built-in `src/ratings.json` difficulty table. Opening a planet does not scan the song files. After changing charts or rating rules run `PULSE_WRITE_RATINGS=1 cargo test --locked packaged_ratings_match_all_charts` and commit the refreshed table. The test suite checks it against all 588 arrangements.
 - `src/arcade.rs` routes play to `src/battle.rs`, `src/matter.rs`, `src/spectrum.rs` and `src/penguin.rs`. `src/game.rs` reads the three original charts and lyrics from `assets/charts`. `src/sound.rs` decodes Opus ahead of the audio callback and tracks song time from consumed PCM frames. A single native worker prepares the selected preview, loading its chart and compressed recording from the cartridge. Only the last selection can start playing. Starting after an audition reuses those bytes. Web playback uses the preloaded in-memory files.
-- `src/spectrum/photon.rs` draws the player and a short trail from the last few turns. `src/penguin/sculpt.rs` animates the three dancers using [locally resampled CC0 model data](ASSETS.md).
+- `src/spectrum/photon.rs` draws one continuous beam using 400 ms of steering history. Its width stays constant on screen through turns and the sunrise. `src/penguin/sculpt.rs` animates the three dancers using [locally resampled CC0 model data](ASSETS.md).
 - `src/stage.rs` shares vertices through 16-bit index buffers and rotates upload buffers. Handhelds render 3D at 512×384, then draw text and controls at panel resolution. Only the planet backdrop behind Songs is refreshed at 15 Hz. The game and controls still target 60 Hz. `src/lobby.rs` and `src/hud.rs` draw menus, results and in-game overlays. `src/film.rs` stages the four Lanterns scenes.
 - The catalog, four-lane charts and recordings ship with the game. Each adventure adapts the four-lane charts at runtime for its other 146 songs. To regenerate them from an authorized local copy of the Haivivi Music folder, install FFmpeg with libopus and run `uv run --with numpy --with scipy python scripts/library.py PATH/TO/Music`. The script tracks beats and musical accents, writes `assets/library.json` and prepares charts and audio in `assets/tracks/`. The three classics reuse their existing audio and beat grids.
 - Regenerate the Lanterns score with `uv run --with numpy --with scipy python scripts/score.py`. After changing Chinese strings, run `python3 scripts/glyphs.py`. Run `./store/capture.sh` for fresh artwork and screenshots.

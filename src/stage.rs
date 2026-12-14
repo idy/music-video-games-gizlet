@@ -630,6 +630,35 @@ impl Batch {
             }
         }
     }
+    /// Camera-aligned sheet slightly in front of a point, preserving its
+    /// projection. All geometry on the sheet has the same apparent scale.
+    pub fn billboard(&self, at: Vec3) -> (Vec3, Vec3, Vec3) {
+        (at.lerp(self.eye, 0.055), self.right, self.up)
+    }
+
+    /// Extrude the halo shader's transverse falloff along a strip. Adjacent
+    /// segments share their edge, so bends don't accumulate bright dots.
+    /// Each section carries center, half-width vector, color and the
+    /// longitudinal halo UV (0 on the line, 1 beyond either end).
+    pub fn glow_strip(
+        &mut self,
+        sections: impl Iterator<Item = (Vec3, Vec3, u32, f32)>,
+        intensity: f32,
+    ) {
+        let mut previous: Option<[Vertex; 2]> = None;
+        for (center, extent, tint, end) in sections {
+            let [a, b] = [-1., 1.].map(|u| {
+                let mut vert = vx(center + extent * u, vec3(u, end, 0.), tint);
+                vert.col[3] = (intensity * 255.) as u8;
+                vert
+            });
+            if let Some([c, d]) = previous {
+                self.additive.extend([c, d, b, c, b, a]);
+            }
+            previous = Some([a, b]);
+        }
+    }
+
     pub fn glow(&mut self, p: Vec3, r: f32, c: u32, intensity: f32) {
         let alpha = (intensity * 255.) as u8;
         if alpha == 0 || r <= 0. {

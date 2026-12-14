@@ -1,136 +1,155 @@
-//! One luminous point and one tapered ribbon. The core stays white across
-//! the spectrum so it never looks like one of the faceted pickups.
+//! A continuous beam of constant projected width. Its leading edge touches
+//! the score plane and the rest carries the player's turns off screen.
 use super::*;
 
-const SAMPLES: usize = 19;
-const CYAN: u32 = 0x21e9ff;
+const SAMPLES: usize = 33;
+const CYAN: u32 = 0x10edff;
+const SPAN: f32 = 0.4;
 
-fn streak(b: &mut Batch, eye: Vec3, path: &[Vec3; SAMPLES], r: f32, tint: u32) {
-    let mut side = Vec3::X;
+fn trajectory(game: &Game, cue: f32) -> (Vec3, [Vec2; SAMPLES]) {
+    let age = cue - LAST_PICKUP;
+    let lift = smooth(age / 2.7);
+    let head = game.traces[0];
+    let drift = vec3(
+        1.40 * (age * 1.19).sin(),
+        0.51 + 0.19 * (age * 1.73).sin(),
+        -0.62,
+    ) * lift;
+    let at = Vec3::Z * PLANE + radial(head.lane - game.camera) * ORBIT + drift;
 
-    // Use the projected tangent, even at the apex of a turn. The same
-    // ribbon carries the white centre line and its soft colored edges.
-    let track = path.iter().enumerate().flat_map(|(i, &p)| {
-        let t = i as f32 / (SAMPLES - 1) as f32;
-        let before = path[i.saturating_sub(1)] - eye;
-        let after = path[(i + 1).min(SAMPLES - 1)] - eye;
-        let normal = before.cross(after).normalize_or_zero();
-        if normal.length_squared() > 0.5 {
-            let n = if normal.dot(side) < 0. {
-                -normal
-            } else {
-                normal
-            };
-            side = if i == 0 {
-                n
-            } else {
-                side.lerp(n, 0.75).normalize_or_zero()
-            };
+    // Sample by music time, not frame count. Always move down the image
+    // so quick reversals never fold the beam back across incoming stars.
+    let phase = age * 1.19;
+    let base = phase.sin();
+    let mut k = 0;
+    let mut path: [Vec2; SAMPLES] = std::array::from_fn(|i| {
+        let u = i as f32 / (SAMPLES - 1) as f32;
+        let time = head.time - SPAN * u;
+        while k + 2 < TAIL && game.traces[k + 1].time > time {
+            k += 1;
         }
-        let width = side * r * 0.70 * (1. - t) * (1. - 0.32 * t);
-        let edge = mix(tint, 0x214685, t * 0.82);
-        let inner = mix(CYAN, edge, t);
-        let center = mix(0xf7ffff, inner, smooth(t));
-        [
-            (p - width, Vec3::ZERO, edge),
-            (p - width * 0.56, Vec3::ZERO, inner),
-            (p, Vec3::ZERO, center),
-            (p + width * 0.56, Vec3::ZERO, inner),
-            (p + width, Vec3::ZERO, edge),
-        ]
+        let (a, b) = (game.traces[k], game.traces[k + 1]);
+        let t = ((a.time - time) / (a.time - b.time).max(0.0001)).clamp(0., 1.);
+        let turn = (a.lane - head.lane) + (b.lane - a.lane) * t;
+        let bend = 2.15 * (turn * 0.34).clamp(-1.47, 1.47).sin();
+        let wave = if lift > 0. {
+            1.32 * ((phase - 3.9 * u).sin() - base)
+        } else {
+            0.
+        };
+        vec2(bend + wave * lift, -u * (3.25 + 1.1 * lift))
     });
-    b.grid(5, SAMPLES, track);
-    for i in (2..SAMPLES).step_by(3) {
-        let k = 1. - i as f32 / (SAMPLES - 1) as f32;
-        let p = path[i] + (eye - path[i]).normalize_or_zero() * r;
-        b.glow(p, r * (1.1 + k), tint, 0.36 * k);
+    // Smooth lane changes, leaving the actual scoring position pinned.
+    for _ in 0..3 {
+        let mut prev = path[0];
+        for i in 1..SAMPLES - 1 {
+            let v = path[i];
+            path[i] = (prev + v * 2. + path[i + 1]) * 0.25;
+            prev = v;
+        }
     }
+    (at, path)
 }
 
-fn point(b: &mut Batch, eye: Vec3, at: Vec3, r: f32, tint: u32) {
-    let view = (eye - at).normalize_or_zero();
-    // Face the light towards the camera and offset it along the view ray
-    // so the trail joins behind the bright centre even on steep turns.
-    let center = at + view * r * 1.7;
-    let (x, y) = view.any_orthonormal_pair();
-    let disk = (0..=32).flat_map(|i| {
-        let (s, c) = (i as f32 * TAU / 32.).sin_cos();
-        let ray = (x * c + y * s) * r;
-        [
-            (center, Vec3::ZERO, 0xffffff),
-            (center + ray * 0.64, Vec3::ZERO, 0xf4ffff),
-            (center + ray * 0.89, Vec3::ZERO, 0x93ffff),
-            (center + ray, Vec3::ZERO, CYAN),
-        ]
+fn half_width(path: &[Vec2; SAMPLES], i: usize, radius: f32) -> Vec2 {
+    (path[(i + 1).min(SAMPLES - 1)] - path[i.saturating_sub(1)])
+        .normalize_or_zero()
+        .perp()
+        * radius
+}
+
+fn beam(b: &mut Batch, at: Vec3, path: &[Vec2; SAMPLES], radius: f32, tint: u32, pulse: f32) {
+    let (origin, right, up) = b.billboard(at);
+    let plane = |p: Vec2| right * p.x + up * p.y;
+    let slices: [_; SAMPLES] = std::array::from_fn(|i| {
+        let t = i as f32 / (SAMPLES - 1) as f32;
+        let color = mix(CYAN, tint, smooth(t * 1.32));
+        (
+            origin + plane(path[i]),
+            plane(half_width(path, i, radius)),
+            color,
+        )
     });
-    b.grid(4, 33, disk);
-    b.glow(at, r * 5.1, tint, 0.43);
-    b.glow(at, r * 2.75, CYAN, 0.81);
+    b.grid(
+        5,
+        SAMPLES,
+        slices.iter().flat_map(|&(p, w, edge)| {
+            let rim = mix(0x125fff, edge, 0.58);
+            let white = mix(edge, 0xffffff, 0.83);
+            [
+                (p - w, Vec3::ZERO, rim),
+                (p - w * 0.56, Vec3::ZERO, white),
+                (p, Vec3::ZERO, 0xffffff),
+                (p + w * 0.56, Vec3::ZERO, white),
+                (p + w, Vec3::ZERO, rim),
+            ]
+        }),
+    );
+    // Cap the stroke with half-discs of exactly its own radius. No
+    // separate sprite at the scoring end, even when a beat is struck.
+    let mut cap = |i: usize, sign: f32| {
+        let (p, w, edge) = slices[i];
+        let tangent = plane(half_width(path, i, radius).perp()) * sign;
+        b.grid(
+            3,
+            11,
+            (0..=10).flat_map(|k| {
+                let (sin, cos) = (k as f32 * TAU / 20.).sin_cos();
+                let ray = w * cos + tangent * sin;
+                [
+                    (p, Vec3::ZERO, 0xffffff),
+                    (p + ray * 0.56, Vec3::ZERO, mix(edge, 0xffffff, 0.83)),
+                    (p + ray, Vec3::ZERO, mix(0x125fff, edge, 0.58)),
+                ]
+            }),
+        );
+        (p + tangent * 4.3, w * 4.3, edge, 1.)
+    };
+    let start = cap(0, 1.);
+    let end = cap(SAMPLES - 1, -1.);
+    b.glow_strip(
+        std::iter::once(start)
+            .chain(slices.into_iter().map(|(p, w, c)| (p, w * 4.3, c, 0.)))
+            .chain(std::iter::once(end)),
+        0.63 + 0.23 * pulse,
+    );
 }
 
 pub(super) fn flight(b: &mut Batch, game: &Game, f: &Frame, run: &Run) {
     let cue = f.cue(SCORE_DURATION);
     let color = if band(cue) == 3 {
-        0x4387ff
+        0x775aff
     } else {
         BANDS[band(cue)]
     };
-    let hue = mix(mix(0x0799ff, color, 0.67), RED, run.hurt);
-    let radius = 0.154 + 0.017 * f.pulse + 0.023 * run.impact;
-
-    let path = trajectory(game, f);
-    let eye = vec3(0., -0.38, 0.);
-    streak(b, eye, &path, radius, hue);
-    point(b, eye, path[0], radius, hue);
-}
-
-fn trajectory(game: &Game, f: &Frame) -> [Vec3; SAMPLES] {
-    let cue = f.cue(SCORE_DURATION);
-    let sunrise = smooth((cue - LAST_PICKUP) / 2.7);
-    // Resample the measured headings over a fixed time span so the tail
-    // has the same length at 30, 60 and 120 Hz. In the open sky it banks
-    // gently over the horizon while remaining a single point of light.
-    let mut k = 0;
-    let span = 0.167 - 0.067 * game.lean.abs();
-    std::array::from_fn(|i| {
-        let u = i as f32 / (SAMPLES - 1) as f32;
-        let time = f.t - span * u;
-        while k + 2 < TAIL && game.traces[k + 1].time > time {
-            k += 1;
-        }
-        let (a, d) = (game.traces[k], game.traces[k + 1]);
-        let v = ((a.time - time) / (a.time - d.time).max(0.0001)).clamp(0., 1.);
-        let lane = a.lane + (d.lane - a.lane) * v - game.camera;
-        let age = cue - LAST_PICKUP - u * (span + 1.05 * sunrise);
-        let lift = smooth(age / 2.7);
-        let drift = vec3(
-            1.40 * (age * 1.19).sin(),
-            0.51 + 0.19 * (age * 1.73).sin(),
-            -0.62,
-        ) * lift;
-        Vec3::Z * (PLANE + u * (1.96 + 0.61 * sunrise)) + radial(lane) * ORBIT + drift
-    })
+    let tint = mix(color, RED, run.hurt);
+    let (at, path) = trajectory(game, cue);
+    beam(
+        b,
+        at,
+        &path,
+        0.078,
+        tint,
+        (f.pulse + run.impact * 0.65).min(1.),
+    );
 }
 
 pub(super) fn portrait(b: &mut Batch, center: Vec3, size: f32, time: f32, turn: f32) {
     let turn = turn.clamp(-1., 1.);
-    let eye = Vec3::Z * 10.;
-    let tint = mix(0x347dff, 0x03cdff, 0.5 + 0.5 * turn);
-    let radius = size * (0.173 + 0.011 * (time * 4.).cos());
-    let head = center
-        + vec3(
-            0.92 * turn,
-            0.045 * (time * 2.6).sin() + 0.26 * turn * turn,
-            0.,
-        ) * size;
-    if turn.abs() > 0.09 {
-        let path = std::array::from_fn(|i| {
-            let u = i as f32 / (SAMPLES - 1) as f32;
-            head - vec3(turn * 0.98, turn.abs() * (0.33 - 0.10 * u), 0.08) * size * u
-        });
-        streak(b, eye, &path, radius * smooth(turn.abs() / 0.60), tint);
-    }
-    point(b, eye, head, radius, tint);
+    let path = std::array::from_fn(|i| {
+        let t = i as f32 / (SAMPLES - 1) as f32;
+        let x = 0.63 * turn * (1. - t)
+            + 0.28 * (time * 2.7 - t * TAU).sin() * (0.46 + 2.16 * t * (1. - t));
+        vec2(x, (0.81 - 1.62 * t) * (1. - 0.29 * turn.abs())) * size
+    });
+    beam(
+        b,
+        center,
+        &path,
+        0.056 * size,
+        0x954aff,
+        0.5 + 0.5 * (time * 4.).cos(),
+    );
 }
 
 #[cfg(test)]
@@ -138,30 +157,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn trail_tracks_one_continuous_turn_at_different_frame_rates() {
+    fn beam_keeps_its_width_through_lane_wraps_and_sunrise() {
         let song = crate::game::Track::Spectrum.load();
-        let mut reference = None::<[Vec3; SAMPLES]>;
+        let mut reference = None::<[Vec2; SAMPLES]>;
         for hz in [30., 60., 120.] {
             let mut game = Game::new(&song);
             game.camera = 15.9;
-            game.lean = 0.5;
-            game.traces = std::array::from_fn(|i| {
+            *game.traces = std::array::from_fn(|i| {
                 let age = i as f32 / hz;
                 Trace {
                     time: 24. - age,
                     lane: 16.1 - 8. * age,
                 }
             });
-            let path = trajectory(&game, &song.frame(24., 1. / hz, false, false));
-            let head = Vec3::Z * PLANE + radial(0.2) * ORBIT;
-            assert!(head.distance(path[0]) < 0.00001);
-            assert!(path.windows(2).all(|pair| pair[1].z > pair[0].z));
+            let (head, path) = trajectory(&game, 24.);
+            assert!(head.distance(Vec3::Z * PLANE + radial(0.2) * ORBIT) < 1e-5);
             if let Some(earlier) = reference {
                 for (a, b) in earlier.iter().zip(path) {
-                    assert!(a.distance(b) < 0.0001);
+                    assert!(a.distance(b) < 1e-4);
                 }
             }
             reference = Some(path);
+            for line in [path, trajectory(&game, 153.).1] {
+                assert_eq!(line[0], Vec2::ZERO);
+                assert!(line[SAMPLES - 1].y < -3.);
+                assert!(line.windows(2).all(|p| p[1].y < p[0].y));
+                for i in 0..SAMPLES {
+                    assert!((half_width(&line, i, 0.078).length() - 0.078).abs() < 1e-5);
+                }
+            }
         }
     }
 }

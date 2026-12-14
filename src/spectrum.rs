@@ -1,4 +1,4 @@
-//! Steer a photon around the wall of a circular accelerator. The camera follows
+//! Steer a beam of light around the wall of a circular accelerator. The camera follows
 //! its roll, so increasing the lane always moves the light to the right.
 use crate::prelude::*;
 
@@ -17,8 +17,8 @@ const ORBIT: f32 = 2.55;
 const GATE: u32 = 1;
 const HALF: u32 = 2;
 const GAP: f32 = 2.40;
-// Include the full 190 ms light trail at the 120 Hz replay rate.
-const TAIL: usize = 25;
+// Include 400 ms of steering at 120 Hz, with a sample at each end.
+const TAIL: usize = 49;
 const INK: u32 = 0x101337;
 const ICE: u32 = 0x71fbff;
 const GOLD: u32 = 0xffd14a;
@@ -181,7 +181,7 @@ pub struct Game {
     lean: f32,
     next: usize,
     closest: f32,
-    traces: [Trace; TAIL],
+    traces: Box<[Trace; TAIL]>,
     contacts: [Option<Contact>; 3],
     first_gate: f32,
     boost: f32,
@@ -195,7 +195,7 @@ impl Game {
             lean: 0.0,
             next: 0,
             closest: f32::INFINITY,
-            traces: [Trace::default(); TAIL],
+            traces: Box::new([Trace::default(); TAIL]),
             contacts: [None; 3],
             first_gate: song
                 .notes

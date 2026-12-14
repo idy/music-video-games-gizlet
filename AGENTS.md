@@ -1,6 +1,6 @@
 # STEM Music Battle
 
-An offline 3D rhythm game for Gizlet OS. Version 0.1.7 has four game planets, 147 full songs and 588 playable combinations. Setup, controls and key files are in [README.md](README.md).
+An offline 3D rhythm game for Gizlet OS. Version 0.1.8 has four game planets, 147 full songs and 588 playable combinations. Setup, controls and key files are in [README.md](README.md).
 
 ## Commands
 
@@ -45,7 +45,7 @@ All recordings, the Lanterns score and all source charts ship inside the cartrid
 
 Derive the one-to-five-star ratings from each mode’s own arrangements. Refresh the packaged table with `PULSE_WRITE_RATINGS=1 cargo test --locked packaged_ratings_match_all_charts` after chart or rating changes. A normal test run recomputes it and checks for drift. Never scan the whole catalogue from the song picker. The score reflects action density, short bursts and mode-specific demands such as direction changes, form changes and chords. Keep the challenge list ordered from easiest to hardest within the current mode. Drive choreography, judgments and lyric highlighting from music time. Benchmark dense sections before changing quality.
 
-Keep Spectrum Slide’s player a single point of light in the guide, tunnel, orbit and results. Use its actual lane history for the short trail. Penguin Party samples the same CC0 head and body profiles for all three dancers. The optional offline import command is documented in [ASSETS.md](ASSETS.md).
+Keep Spectrum Slide’s player a continuous beam of uniform screen width in the guide, tunnel, orbit and results. Use steering history for the curve and pulse only the glow. Both ends must match the width of the line. Penguin Party samples the same CC0 head and body profiles for all three dancers. The optional offline import command is documented in [ASSETS.md](ASSETS.md).
 
 On handhelds keep 3D in one 512×384 offscreen pass before the full-size HUD. The slow planet backdrop in Songs can be reused, while input, controls, notes and judgments update every frame. To check that path on desktop, set `PULSE_HANDHELD=1`. Native preview loading must be cancellable, with no SD access in the mixer or a thread per selection. Keep the browser build single-threaded.
 

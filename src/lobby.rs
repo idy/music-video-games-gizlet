@@ -70,7 +70,7 @@ fn backdrop(b: &mut Batch, id: Track, t: f32, center: Vec3, col: u32) {
         if x < 0.2 && y.abs() < 3.1 {
             continue;
         }
-        // Keep background stars clear of the lone playable light.
+        // Keep background stars clear of the beam.
         if id == Track::Spectrum && h.distance_squared(p) < (base * 0.74).powi(2) {
             continue;
         }
@@ -291,9 +291,9 @@ fn photon_preview(ui: &Ui, b: &mut Batch, t: f32, zh: bool, turn: f32) {
         87.,
         if zh { 22. } else { 19. },
         if zh {
-            "按左或右移动光点"
+            "按左或右移动光束"
         } else {
-            "Move the light left or right"
+            "Move the beam left or right"
         },
         0xc4d8ff,
     );
@@ -451,8 +451,8 @@ pub fn guide(app: &crate::app::App, ui: &Ui, b: &mut Batch) {
     let tip = match (mode, zh) {
         (1, true) => "第一关用水滴。听节拍，等光圈合拢再按 A。",
         (1, false) => "Start as water. Wait for the ring, then press A to slide.",
-        (2, true) => "左右移动光点，碰到星星就能收集，无需按 A。",
-        (2, false) => "Move the light into the stars. No need to press A.",
+        (2, true) => "左右移动光束，碰到星星就能收集，无需按 A。",
+        (2, false) => "Move the beam into the stars. No need to press A.",
         (3, true) if app.save.album == 2 => "听到 Freeze 停住，等节拍回来再继续。",
         (3, false) if app.save.album == 2 => "Hold still on Freeze, then come back on the beat.",
         (3, true) => "跟着节拍，持续命中让舞队壮大。",
