@@ -447,11 +447,6 @@ impl Batch {
             vx(p[2], n[2], c[2]),
         ]);
     }
-    pub fn face(&mut self, p: [Vec3; 3], n: [Vec3; 3], c: u32) {
-        self.triangle();
-        self.v
-            .extend([vx(p[0], n[0], c), vx(p[1], n[1], c), vx(p[2], n[2], c)]);
-    }
     pub fn ball(&mut self, p: Vec3, r: Vec3, c: u32) {
         self.orb(p, r, Quat::IDENTITY, c);
     }

@@ -1,10 +1,10 @@
 //! Steer a photon around the wall of a circular accelerator. The camera follows
-//! the rider's roll, so increasing the lane always turns the craft to the right.
+//! its roll, so increasing the lane always moves the light to the right.
 use crate::prelude::*;
 
 mod arrangement;
 mod orbit;
-mod pilot;
+mod photon;
 mod tunnel;
 
 pub use arrangement::arrange;
@@ -17,7 +17,7 @@ const ORBIT: f32 = 2.55;
 const GATE: u32 = 1;
 const HALF: u32 = 2;
 const GAP: f32 = 2.40;
-// Include the full 190 ms exhaust curve at the 120 Hz replay rate.
+// Include the full 190 ms light trail at the 120 Hz replay rate.
 const TAIL: usize = 25;
 const INK: u32 = 0x101337;
 const ICE: u32 = 0x71fbff;
@@ -33,7 +33,7 @@ const SPECTRUM: [u32; 7] = [
 ];
 
 /// Signed distance via the shorter arc. Keep the unwrapped position for the
-/// chase camera and exhaust history, even when crossing the 15 -> 0 seam.
+/// chase camera and trail history, even when crossing the 15 -> 0 seam.
 fn delta(from: f32, to: f32) -> f32 {
     (to - from + 8.0).rem_euclid(16.0) - 8.0
 }
@@ -82,19 +82,6 @@ fn band(t: f32) -> usize {
         ..144.96 => 6,
         _ => 3,
     }
-}
-
-// The two engines split visible light into warm and cool edges. In the
-// other bands both engines take their color from the passing wave.
-fn jets(cue: f32) -> [u32; 2] {
-    let k = band(cue);
-    let base = if k == 3 {
-        [0x24dfff, 0xff73d1]
-    } else {
-        [mix(BANDS[k], 0x6eeaff, 0.21), mix(BANDS[k], 0xff87f0, 0.24)]
-    };
-    let sun = smooth((cue - 148.65) / 3.);
-    [mix(base[0], 0x6bdfff, sun), mix(base[1], 0xff963a, sun)]
 }
 
 fn hue(f: &Frame, time: f32, index: usize) -> u32 {
@@ -302,37 +289,7 @@ impl Game {
         let field = tunnel::Field::new(self, f, run);
         field.draw(b, self, f, run);
 
-        // Chase the glider through its bank. The tail drifts outward first,
-        // then the nose lines up with the new lane as the camera catches up.
-        let cue = f.cue(SCORE_DURATION);
-        let rise = smooth((cue - LAST_PICKUP) / 2.70);
-        let spread = smooth((cue - 148.86) / 2.15);
-        let drift = (cue - 149.) * 1.05;
-        let lane = self.steering.lane - self.camera;
-        let turn = self.lean * (1. - rise) + rise * 0.39 * drift.sin();
-        let bank = 0.33 * lane * STEP - 0.74 * turn + run.hurt * (f.t * 49.).sin() * 0.25;
-        let thrust = (0.22 + 0.49 * self.boost + 0.21 * f.pulse + 0.31 * run.impact).min(1.);
-        let orbit = ORBIT - 0.055 * f.pulse - 0.09 * run.impact - 0.42 * rise;
-        let center =
-            vec3(0.51 * drift.cos() * rise, 0.038 * (f.t * 4.).sin(), PLANE) + radial(lane) * orbit;
-        let pitch = 0.35 - 0.085 * run.impact + 0.045 * turn.abs() + 0.06 * drift.sin() * rise;
-        let craft = pilot::Glider {
-            center,
-            size: 0.874 - 0.092 * rise + 0.025 * run.impact,
-            time: f.t,
-            turn,
-            thrust,
-            jets: jets(cue),
-            flash: run.impact,
-            spread,
-            hurt: run.hurt,
-            rot: Quat::from_rotation_z(bank)
-                * Quat::from_rotation_y(-0.36 * turn)
-                * Quat::from_rotation_x(pitch),
-        };
-        field.trails(b, self, f, craft);
-        orbit::companion(b, cue, center);
-        craft.draw(b);
+        photon::flight(b, self, f, run);
     }
 
     pub fn hud(&self, f: &Frame, ui: &Ui, _run: &Run) {
@@ -430,7 +387,7 @@ impl Game {
         let count = distance.abs().round().clamp(1.0, 3.0) as i32;
         for (width, c) in [(12.0, INK), (6.0, color)] {
             for i in 0..count {
-                let x = 320.0 + side * (163.0 + 15.5 * i as f32 + 4.0 * f.pulse);
+                let x = 320.0 + side * (109.0 + 15.5 * i as f32 + 4.0 * f.pulse);
                 ui.disc(x + side * 9.5, 344.0, width * 0.5, c);
                 for y in [-11.0, 11.0] {
                     ui.line(x, 344.0 + y, x + side * 9.5, 344.0, width, c);
@@ -442,63 +399,11 @@ impl Game {
 }
 
 pub fn mascot(b: &mut Batch, center: Vec3, size: f32, time: f32) {
-    let rot = Quat::from_rotation_z(0.215 + 0.11 * (time * 1.75).sin())
-        * Quat::from_rotation_y(0.411 + 0.177 * (time * 1.07).sin())
-        * Quat::from_rotation_x(0.91);
-    pilot::Glider {
-        center,
-        size: size * 0.80,
-        time,
-        turn: 0.095,
-        thrust: 0.74,
-        jets: jets(0.),
-        flash: 0.,
-        spread: 0.,
-        hurt: 0.,
-        rot,
-    }
-    .draw(b);
+    photon::portrait(b, center, size, time, 0.);
 }
 
-/// Live steering sample on the guide. The fan is behind the craft and
-/// curves out of the bank, opposite to the direction of the nose.
 pub fn preview(b: &mut Batch, center: Vec3, size: f32, time: f32, turn: f32) {
-    let turn = turn.clamp(-1., 1.);
-    let rot = Quat::from_rotation_z(-0.56 * turn + 0.055 * (time * 1.72).sin())
-        * Quat::from_rotation_y(-0.39 * turn + 0.08 * (time * 1.06).cos())
-        * Quat::from_rotation_x(0.69 + 0.16 * turn.abs());
-    let glider = pilot::Glider {
-        center: center + vec3(turn * 0.116, 0.05 * (time * 2.13).sin(), 0.) * size,
-        size: size * 0.70,
-        time,
-        turn,
-        rot,
-        thrust: 0.52 + 0.47 * turn.abs(),
-        jets: jets(0.),
-        flash: 0.,
-        spread: 0.,
-        hurt: 0.,
-    };
-    let rear = center - Vec3::Z * size * 0.51;
-    for i in 0usize..15 {
-        let d = i as f32 - 7.;
-        let a = d * 0.125 - turn * 0.48;
-        let hue = SPECTRUM[i.div_ceil(2).min(6)];
-        let pulse = (0.5 + 0.5 * (time * 5. - d * 0.64).sin()).powi(2);
-        let bright = (1.0 - (d / 9.).abs()) * (0.54 + 0.46 * pulse);
-        let ray = |rad: f32, theta: f32| rear + radial(theta / STEP) * rad * size;
-        let span = 1.26 + 0.12 * bright + 0.14 * turn.abs();
-        let color = mix(hue, WHITE, 0.09 + 0.51 * bright);
-        b.quad(
-            ray(0.84, a - 0.021),
-            ray(0.84, a + 0.021),
-            ray(span, a + 0.039),
-            ray(span, a - 0.039),
-            color,
-        );
-        b.glow(ray(span, a), 0.16 * size, hue, 0.63 * bright);
-    }
-    glider.draw(b);
+    photon::portrait(b, center, size, time, turn);
 }
 
 #[cfg(test)]
@@ -561,7 +466,7 @@ mod tests {
             };
             let t = frame as f32 / hz;
             let dir = delta(game.steering.lane, note.lane as f32);
-            // Follow the arrows with a delay after each pickup. A pilot
+            // Follow the arrows with a delay after each pickup. A player
             // following the gap stops steering at its nearer edge.
             let stop = if follow_gap && note.flags & GATE != 0 {
                 GAP - 0.2

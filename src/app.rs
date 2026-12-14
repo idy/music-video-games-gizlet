@@ -1151,7 +1151,7 @@ mod tests {
         }
     }
     #[test]
-    fn glider_banks_then_levels_and_starts_on_the_original_lane() {
+    fn photon_preview_moves_then_recenters_before_play() {
         let mut app = App::new(true);
         app.save.choose_planet(2);
         app.go(Screen::Guide);

@@ -369,14 +369,14 @@ pub fn map(app: &App, ui: &Ui, b: &mut Batch) {
         [
             "四键对战，击拍赢过电脑对手",
             "变换形态，穿过空中实验室",
-            "沿轨道滑行，穿过光谱闸门",
+            "让光点接住星星，穿过光谱闸门",
             "展翅、踏步、拍手，组建企鹅舞队",
         ][mode]
     } else {
         [
             "Hit four lanes to outscore your rival",
             "Switch forms and dash through a sky lab",
-            "Steer through light and slip past gates",
+            "Guide a spark through the spectrum",
             "Step, flap and clap with your crew",
         ][mode]
     };

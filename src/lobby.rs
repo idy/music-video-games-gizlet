@@ -22,7 +22,7 @@ fn disk(b: &mut Batch, p: Vec3, r: f32, c: u32) {
 fn backdrop(b: &mut Batch, id: Track, t: f32, center: Vec3, col: u32) {
     let (a, z, field) = match id {
         Track::Matter => (0x16205b, 0x2055c6, 0x167ec9),
-        Track::Spectrum => (0x231047, 0x72278d, 0xad3287),
+        Track::Spectrum => (0x070e33, 0x322373, 0x141b54),
         Track::Penguin => (0x10235f, 0x4d35a7, 0x6842c5),
     };
     b.sky(a, z);
@@ -60,13 +60,18 @@ fn backdrop(b: &mut Batch, id: Track, t: f32, center: Vec3, col: u32) {
         0.07,
         mix(field, col, 0.48),
     );
-    b.glow(p + Vec3::Z * 0.12, base * 1.2, col, 0.95);
+    let glow = if id == Track::Spectrum { 0.16 } else { 0.95 };
+    b.glow(p + Vec3::Z * 0.12, base * 1.2, col, glow);
     for j in 0..106 {
         let k = j as f32;
         let x = 11.0 * (k * 53.6821).sin();
         let y = 5.8 * (k * 34.617).cos() + 0.055 * (t + k).cos();
         let h = vec3(x, y, -5.0 + (k % 5.) * 0.1);
         if x < 0.2 && y.abs() < 3.1 {
+            continue;
+        }
+        // Keep background stars clear of the lone playable light.
+        if id == Track::Spectrum && h.distance_squared(p) < (base * 0.74).powi(2) {
             continue;
         }
         let size = 0.018 + (k * 2.54 + t).sin().abs() * 0.029;
@@ -262,7 +267,7 @@ fn matter_preview(ui: &Ui, b: &mut Batch, time: f32, zh: bool, preview: (usize, 
     }
 }
 
-fn glider_preview(ui: &Ui, b: &mut Batch, t: f32, zh: bool, turn: f32) {
+fn photon_preview(ui: &Ui, b: &mut Batch, t: f32, zh: bool, turn: f32) {
     let center = vec3(2.06, 0.53, 0.);
     let tint = mix(
         Track::Spectrum.color(),
@@ -286,9 +291,9 @@ fn glider_preview(ui: &Ui, b: &mut Batch, t: f32, zh: bool, turn: f32) {
         87.,
         if zh { 22. } else { 19. },
         if zh {
-            "按左右键试飞"
+            "按左或右移动光点"
         } else {
-            "Try steering left and right"
+            "Move the light left or right"
         },
         0xc4d8ff,
     );
@@ -439,15 +444,15 @@ pub fn guide(app: &crate::app::App, ui: &Ui, b: &mut Batch) {
     let c = if mode == 0 { MINT } else { app.id().color() };
     match mode {
         1 => matter_preview(ui, b, app.time, zh, app.matter_preview()),
-        2 => glider_preview(ui, b, app.time, zh, app.practice.bank),
+        2 => photon_preview(ui, b, app.time, zh, app.practice.bank),
         _ => rhythm_preview(app, ui, b, mode == 3),
     }
     ui.panel(22., 352., 596., 61., 14., INK, 211);
     let tip = match (mode, zh) {
         (1, true) => "第一关用水滴。听节拍，等光圈合拢再按 A。",
         (1, false) => "Start as water. Wait for the ring, then press A to slide.",
-        (2, true) => "跟随箭头转向，自动收集光子，无需按 A。",
-        (2, false) => "Follow the arrows. Catch stars just by steering.",
+        (2, true) => "左右移动光点，碰到星星就能收集，无需按 A。",
+        (2, false) => "Move the light into the stars. No need to press A.",
         (3, true) if app.save.album == 2 => "听到 Freeze 停住，等节拍回来再继续。",
         (3, false) if app.save.album == 2 => "Hold still on Freeze, then come back on the beat.",
         (3, true) => "跟着节拍，持续命中让舞队壮大。",

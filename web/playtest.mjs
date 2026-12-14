@@ -10,7 +10,7 @@ const sdk = process.env.GIZLET_INPUT_SDK;
 if (!sdk) throw Error("Use ./scripts/dev.sh test-web or set GIZLET_INPUT_SDK to device-input/web/src");
 const web = new URL("../dist/web/", import.meta.url);
 const standalone = "/pulse-parade/";
-const cartridge = "/play/github.com/idy/music-video-games-gizlet/v0.1.6/";
+const cartridge = "/play/github.com/idy/music-video-games-gizlet/v0.1.7/";
 const progress = "io.github.idy.pulse-parade.progress.v1";
 const chart = JSON.parse(await readFile(new URL("../assets/charts/matter.json", import.meta.url), "utf8"));
 const battle = JSON.parse(await readFile(new URL("../assets/tracks/004.json", import.meta.url), "utf8"));
@@ -273,6 +273,16 @@ async function play(browser, origin, hosted) {
     await selected("Home", 2, 1, { preview: true, paused: true });
     await select("KeyE", "Home", 3, 2);
     await select("KeyQ", "Home", 2, 1);
+    await openSongs(2, 1);
+    await key("Enter");
+    await selected("Guide", 2, 1);
+    await direction("ArrowRight");
+    await selected("Guide", 2, 1);
+    await key(y);
+    await until(0.3);
+    await selected("Play", 2, 1);
+    await exitSong("Songs", 2, 1);
+    await backHome(2, 1);
     await select("ArrowUp", "Home", 1, 0);
     await select("ArrowLeft", "Home", 0, 3);
 

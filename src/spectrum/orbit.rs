@@ -247,7 +247,7 @@ fn horizon(b: &mut Batch, t: f32, rise: f32, dawn: f32) {
         });
         b.grid(5, 63, curtain);
     }
-    // Bright points below the thin atmosphere drift outwards under the ship.
+    // Bright points below the thin atmosphere drift outwards below the light.
     // Clustering them along arcs gives the dark side a sense of scale.
     for j in 0..34 {
         let u = (t - 147.) * 0.031;
@@ -277,7 +277,7 @@ fn horizon(b: &mut Batch, t: f32, rise: f32, dawn: f32) {
             }
         }
     }
-    // Crossing the terminator: a warm halo grows over the cockpit.
+    // Crossing the terminator: a warm halo gathers at the horizon.
     let centre = sky(x_sun, limb(x_sun) + 3., 90.);
     b.glow(centre, 46., 0xff4626, 0.29 * dawn);
     b.glow(centre, 20., 0xff9336, 0.30 * dawn);
@@ -321,81 +321,9 @@ pub fn draw(b: &mut Batch, cue: f32, night: f32, ending: f32) {
             [c, c, e, e],
         );
     }
-    // A matched pair of meteor trails passes over the sun as the wings open.
-    if ending > 0.1 {
-        for j in 0..2 {
-            let u = ((cue - 148.0 - j as f32 * 0.42) / 8.0).clamp(0., 1.);
-            let a = (PI * u).sin().max(0.);
-            let x = 332. - u * 290.;
-            let y = 199. - u * 86. + 17. * j as f32;
-            let p = sky(x, y, 156.);
-            let tip = sky(x + 65. * a, y + 19.2 * a, 156.);
-            let dy = Vec3::Y * 0.43 * a;
-            let light = if j == 0 { 0xffde95 } else { 0x8deaff };
-            b.gradient(
-                [p - dy, p + dy, tip],
-                [Vec3::ZERO; 3],
-                [WHITE, light, 0x261950],
-            );
-            b.glow(p, 8.5 * a, light, 0.72 * a);
-        }
-    }
     stars(b, cue, amount, dawn);
     moon(b, cue, amount, ending);
     if rise > 0.01 {
         horizon(b, cue, rise, dawn);
-    }
-}
-
-/// The last pickup catches up and holds station just beyond the starboard
-/// wing. A pair of thin, oscillating wakes catches the sunlight behind it.
-pub fn companion(b: &mut Batch, time: f32, ship: Vec3) {
-    let elapsed = time - LAST_PICKUP;
-    if elapsed <= 0.0 {
-        return;
-    }
-    let u = smooth(elapsed / 2.68);
-    let orbit = |age: f32| {
-        let f = (elapsed - age).max(0.);
-        let approach = smooth(f / 2.68);
-        let swing = (f * 1.8).sin();
-        let reach = 0.36 + 2.86 * approach + 1.80 * (approach * PI).sin();
-        let height = 1.82 - 1.04 * approach + 0.24 * swing;
-        ship + vec3(
-            reach + 0.12 * swing,
-            height,
-            -9.0 * (1. - approach) + age * 4.1 - 0.16,
-        )
-    };
-    let star = orbit(0.);
-    let k = 0.64 + 0.43 * u;
-    let flare = 0.83 + 0.17 * (elapsed * 5.1).sin();
-    for sign in [-1., 1.] {
-        let sample = |v: f32| {
-            let a = elapsed * 5.9 - 8.4 * v;
-            let offset = vec3(0.03, 0.082 * a.sin(), 0.043 * a.cos()) * (sign * k * v.sqrt());
-            let centre = orbit(0.32 * v) + offset;
-            let half = vec3(0.016, 0.021, 0.0) * k * (1. - v);
-            (centre - half, centre + half, mix(0xffef9b, 0xf0693b, v))
-        };
-        let mut a = sample(0.);
-        for i in 1..=20 {
-            let q = sample(i as f32 / 20.);
-            wash(b, [a.0, q.0, q.1, a.1], [a.2, q.2, q.2, a.2]);
-            a = q;
-        }
-    }
-    b.glow(star, 0.85 * k, 0xff7622, 0.52 * flare);
-    b.glow(star, 0.39 * k, 0xffb737, 0.74 * flare);
-    b.glow(star, 0.20 * k, 0xffeda4, 1.);
-    let x = Vec3::X * 0.257 * k * flare;
-    let y = Vec3::Y * 0.33 * k * flare;
-    b.quad(star - x, star + y * 0.24, star + x, star - y * 0.24, WHITE);
-    b.quad(star - x * 0.21, star + y, star + x * 0.21, star - y, WHITE);
-    for i in 0..8 {
-        let u = (elapsed * 0.9 + i as f32 / 8.).fract();
-        let p = orbit(u * 0.34) + vec3(0.14 * (i as f32).cos(), (i as f32 * 4.2).sin() * 0.19, 0.);
-        b.dot(p, 0.018 * k * (1. - u), WHITE);
-        b.glow(p, 0.087, 0xffcd79, (1. - u) * 0.58);
     }
 }

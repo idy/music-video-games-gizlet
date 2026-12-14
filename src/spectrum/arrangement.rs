@@ -116,7 +116,7 @@ pub fn arrange(song: &mut Song, index: usize) {
     let mut exit = 0;
     for turn in turns {
         let limit = reach(turn.t - last);
-        // Meet pilots near the inside of the gap, where the arrows disappear.
+        // Meet players near the inside of the gap, where the arrows disappear.
         let step = if song.notes.is_empty() {
             0
         } else if exit != 0 {

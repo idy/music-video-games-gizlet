@@ -108,18 +108,21 @@ impl Field {
             if gate {
                 self.gate(b, lane, d, f.pulse, None);
             }
-            // The last part of a catch arcs up to the pilot's collectors.
-            // Even a dead-centre pickup stays visible above the helmet.
-            let lift = smooth(1.0 - d / 6.8);
-            let radius = ORBIT + 0.22 - 1.51 * lift;
-            let p = self.axis(d) + radial(lane) * radius;
+            // The star and the player occupy the very same orbit at contact.
+            let p = self.axis(d) + radial(lane) * ORBIT;
             let aligned = delta(game.steering.lane, note.lane as f32).abs()
                 <= if gate { GAP - 0.2 } else { 0.55 };
             if first && !aligned {
                 self.aim(b, lane, p, game, tint);
             }
             let half = if note.flags & HALF != 0 { 0.78 } else { 1.0 };
+            let catch = if first && aligned {
+                0.36 + 0.64 * smooth(ahead / 0.19)
+            } else {
+                1.
+            };
             let size = half
+                * catch
                 * (if first { 0.408 } else { 0.344 })
                 * (1.0 + 0.18 * f.pulse)
                 * smooth((3.05 - ahead) / 0.45);
@@ -171,7 +174,7 @@ impl Field {
             }
         }
         // Parallax flecks live behind the track. A closer set streaks past
-        // the cockpit on strong beats and when the combo heats up the jets.
+        // the light on strong beats and as the combo builds.
         for i in 0..146 {
             if self.end > 0.65 && i < 110 {
                 continue;
@@ -233,7 +236,7 @@ impl Field {
             let far = self.axis(d + SPACING);
             let focus = 1.0 - smooth((d + 1.0) / DEPTH);
             // Sample the band at the arch's beat. New wavelengths travel
-            // toward the glider rather than changing the entire tube at once.
+            // toward the photon so a new color rolls through the tunnel.
             let cue = f
                 .song
                 .beats
@@ -416,7 +419,7 @@ impl Field {
     fn aim(&self, b: &mut Batch, lane: f32, p: Vec3, game: &Game, color: u32) {
         let n = radial(lane);
         let x = vec3(-n.y, n.x, 0.0);
-        let mark = self.axis(0.0) + n * 2.89;
+        let mark = self.axis(0.0) + n * ORBIT;
         let catch = delta(game.steering.lane - self.roll, lane).abs();
         for i in 0..7 {
             let a = i as f32 / 7.0;
@@ -543,96 +546,26 @@ impl Field {
         }
     }
 
-    pub fn trails(&self, b: &mut Batch, game: &Game, f: &Frame, craft: pilot::Glider) {
-        for (s, source) in [-1., 1.].into_iter().zip(craft.outlets()) {
-            let ion = mix(
-                mix(
-                    if s < 0. { 0x1571fb } else { 0x954bff },
-                    craft.jets[(s > 0.) as usize],
-                    0.64 + 0.29 * craft.flash,
-                ),
-                RED,
-                craft.hurt,
-            );
-            let edge = |sample: Trace| {
-                let t = ((f.t - sample.time) / 0.19).clamp(0., 1.);
-                let turn = Quat::from_rotation_z((sample.lane - game.steering.lane) * STEP);
-                // Exhaust leaves the moving nozzle along its bore before
-                // bending into the slipstream captured by the chase camera.
-                let direction = (craft.rot * Vec3::Z).lerp(Vec3::Z, t * 0.67);
-                let at = turn * (source + direction * t * (2.4 + self.speed))
-                    + vec3(s * 0.27, -0.70, 0.) * t * t;
-                let flare = 0.087 + 0.033 * craft.thrust + 0.040 * craft.flash;
-                let radius = flare
-                    * (1. - t).sqrt()
-                    * (1.0 - 0.34 * craft.hurt)
-                    * (1. - 0.16 * s * craft.turn + 0.055 * (f.t * 31. - t * 17.).sin());
-                (at, radius, t)
-            };
-            let mut a = edge(game.traces[0]);
-            let mut dir = craft.rot * Vec3::X;
-            for (i, &sample) in game.traces.iter().enumerate().skip(1) {
-                let c = edge(sample);
-                if c.2 <= a.2 {
-                    continue;
-                }
-                let ray = a.0.cross(c.0).normalize_or_zero();
-                let ray = if ray.dot(dir) < 0. { -ray } else { ray };
-                let next = dir.lerp(ray, 0.67).normalize_or_zero();
-                for side in [-1., 1.] {
-                    let p = a.0 + dir * a.1 * side;
-                    let q = c.0 + next * c.1 * side;
-                    let bright = |t| mix(0xfffedc, ion, 0.71 * t);
-                    let dim = |t| mix(ion, 0x251771, 0.50 * t);
-                    b.gradient(
-                        [a.0, p, q],
-                        [Vec3::ZERO; 3],
-                        [bright(a.2), dim(a.2), dim(c.2)],
-                    );
-                    b.gradient(
-                        [a.0, q, c.0],
-                        [Vec3::ZERO; 3],
-                        [bright(a.2), dim(c.2), bright(c.2)],
-                    );
-                }
-                if i % 3 == 1 {
-                    let eye = vec3(0., -0.38, 0.);
-                    b.glow(
-                        c.0 + (eye - c.0).normalize_or_zero() * 0.28,
-                        c.1 * 3.9,
-                        ion,
-                        0.26,
-                    );
-                }
-                a = c;
-                dir = next;
-                if c.2 >= 1. {
-                    break;
-                }
-            }
-        }
-    }
-
     fn burst(&self, b: &mut Batch, c: &Contact, age: f32) {
         let u = age / 0.42;
         let force = if c.gate {
-            1.4
+            1.22
         } else if c.perfect {
             1.0
         } else {
             0.7
         };
-        // Keep the flash behind the engine deck, including on a turn.
-        let pos = self.axis(0.54 - u * 0.29) + radial(c.lane - self.roll) * 2.06;
-        let radius = (0.35 + 2.24 * (1.0 - (1.0 - u).powi(3))) * force;
+        // Keep the flash just behind the point, including on a turn.
+        let pos = self.axis(0.04) + radial(c.lane - self.roll) * ORBIT;
+        let radius = (0.21 + 1.42 * (1.0 - (1.0 - u).powi(3))) * force;
         if u < 0.63 {
             let tint = if c.missed {
                 RED
             } else {
                 mix(c.color, WHITE, 0.60)
             };
-            b.ring(pos, Vec3::Z, radius, 0.085 * (1.0 - u / 0.63), tint);
-            if c.perfect {
+            b.ring(pos, Vec3::Z, radius, 0.064 * (1.0 - u / 0.63), tint);
+            if c.perfect && c.gate {
                 b.ring(
                     pos,
                     Vec3::Z,
@@ -642,7 +575,7 @@ impl Field {
                 );
             }
         }
-        b.glow(pos, 1.88 * force, c.color, 0.72 * (1.0 - u).powi(3));
+        b.glow(pos, 1.30 * force, c.color, 0.57 * (1.0 - u).powi(3));
         if c.perfect && u < 0.50 {
             // A brief flash of separated colors leaves the next star clear.
             for (i, &color) in SPECTRUM.iter().enumerate() {
@@ -660,11 +593,11 @@ impl Field {
             }
         }
         let count = if c.gate {
-            23
-        } else if c.perfect {
             16
+        } else if c.perfect {
+            11
         } else {
-            9
+            7
         };
         for i in 0..count {
             let angle = i as f32 * 2.39996 + c.when * 0.7;
