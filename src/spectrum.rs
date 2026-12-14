@@ -285,9 +285,9 @@ impl Game {
         }
     }
 
-    pub fn draw(&self, f: &Frame, b: &mut Batch, run: &Run) {
+    pub fn draw(&self, f: &Frame, b: &mut Batch, run: &Run, aspect: f32) {
         let field = tunnel::Field::new(self, f, run);
-        field.draw(b, self, f, run);
+        field.draw(b, self, f, run, aspect);
 
         photon::flight(b, self, f, run);
     }

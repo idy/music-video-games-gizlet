@@ -1,6 +1,9 @@
 //! Beat-spaced hull sections, rolling light rails and the interactive course.
 use super::*;
 
+mod lining;
+mod vista;
+
 const SPACING: f32 = 6.15;
 const DEPTH: f32 = 8.0 * SPACING;
 const NIGHT: u32 = 0x0d1234;
@@ -74,7 +77,7 @@ impl Field {
         )
     }
 
-    pub fn draw(&self, b: &mut Batch, game: &Game, f: &Frame, run: &Run) {
+    pub fn draw(&self, b: &mut Batch, game: &Game, f: &Frame, run: &Run, aspect: f32) {
         let shake = run.hurt * run.hurt;
         let eye = vec3(
             0.060 * (f.t * 61.0).sin() * shake,
@@ -93,7 +96,9 @@ impl Field {
         );
         orbit::draw(b, self.cue, self.night, self.end);
         self.space(b, f);
-        self.hull(b, f, run);
+        self.hull(b, f, run, aspect);
+        // Let the opaque hull reject sky fragments behind solid decks.
+        vista::draw(b, f, self);
 
         for (i, &note) in f.song.notes.iter().enumerate().skip(game.next) {
             let ahead = note.t - f.t;
@@ -222,7 +227,8 @@ impl Field {
         }
     }
 
-    fn hull(&self, b: &mut Batch, f: &Frame, run: &Run) {
+    fn hull(&self, b: &mut Batch, f: &Frame, run: &Run, aspect: f32) {
+        let camera = b.camera_matrix(aspect);
         let spin = self.roll + 0.5;
         let dirs: [Vec3; 16] = std::array::from_fn(|j| radial(j as f32 - spin));
         let sky = mix(0x10113f, 0x210c41, self.open);
@@ -256,7 +262,12 @@ impl Field {
             }
             let peel = vanish * vanish * 8.0;
             let rim = (4.27 + 0.63 * self.open) * (1.0 + peel);
-            let gap = 0.038 + 0.23 * self.open + 0.34 * vanish;
+            let gap = (0.038 + 0.23 * self.open + 0.34 * vanish).min(0.49);
+            let gap = gap + (0.49 - gap) * self.night;
+            let floor = mix(sky, local, focus);
+            let fade = (1. - self.night) * (1. - vanish);
+            let relief = smooth((13. - d) / 5.) * fade;
+            let detail = smooth((11. - d) / 6.) * fade;
             for j in 0..16 {
                 let a = dirs[j];
                 let h = dirs[(j + 1) % 16];
@@ -275,8 +286,6 @@ impl Field {
                         continue;
                     }
                 }
-                let gap = gap + (0.49 - gap) * self.night;
-                let width = 1. - self.night;
                 let tint = if band == 3 {
                     rainbow(j as f32 / 16. + 0.13)
                 } else if j % 4 == 0 {
@@ -285,72 +294,25 @@ impl Field {
                     primary
                 };
                 let tint = mix(tint, RED, flash);
-                let floor = mix(sky, local, focus);
-                let panel = mix(floor, tint, 0.038 + 0.09 * rush);
-                let edge = mix(floor, tint, 0.22 + 0.09 * self.speed);
-                let lamp = mix(floor, tint, energy * (0.64 + rush * 0.29));
-                // Deeply recessed channels. A bright beveled rail on the lit
-                // side reflects along the edges of the adjacent metal tile.
-                let a = point(gap, 0.014, rim);
-                let h = point(gap, 0.977, rim);
-                let c = point(1. - gap, 0.977, rim);
-                let e = point(1. - gap, 0.014, rim);
-                gradient(
-                    b,
-                    [a, e, c, h],
-                    [
-                        mix(panel, tint, 0.19 * focus),
-                        mix(panel, 0x040928, 0.46),
-                        mix(panel, 0x030721, 0.64),
-                        panel,
-                    ],
-                );
-                let u = point(gap + 0.053 * width, 0.927, rim - 0.112);
-                let v = point(gap + 0.053 * width, 0.049, rim - 0.112);
-                gradient(b, [a, h, u, v], [edge, panel, edge, lamp]);
-                gradient(
-                    b,
-                    [
-                        v,
-                        u,
-                        point(gap + 0.084 * width, 0.884, rim - 0.112),
-                        point(gap + 0.084 * width, 0.095, rim - 0.112),
-                    ],
-                    [mix(lamp, WHITE, 0.38 * focus), edge, edge, lamp],
-                );
-                if d < 21.0 && self.night < 0.47 && vanish < 0.69 {
-                    let wide = (0.38 - gap) * 0.74;
-                    for sign in [-1.0, 1.0] {
-                        if j % 2 != 0 {
-                            let u = 0.54 + sign * 0.18;
-                            b.quad(
-                                point(u, 0.24, rim - 0.038),
-                                point(u, 0.58, rim - 0.038),
-                                point(u + 0.022, 0.51, rim - 0.038),
-                                point(u + 0.022, 0.20, rim - 0.038),
-                                edge,
-                            );
-                            continue;
-                        }
-                        b.quad(
-                            point(0.50, 0.70, rim - 0.035),
-                            point(0.5 + wide * sign, 0.626, rim - 0.035),
-                            point(0.5 + wide * sign, 0.555, rim - 0.035),
-                            point(0.50, 0.624, rim - 0.035),
-                            if j % 4 == 0 { lamp } else { edge },
-                        );
-                    }
-                    if j % 2 == 0 {
-                        let p = point(0.5, 0.11, rim - 0.052);
-                        b.quad(
-                            point(0.422, 0.104, rim - 0.023),
-                            point(0.578, 0.104, rim - 0.023),
-                            point(0.578, 0.140, rim - 0.023),
-                            point(0.422, 0.140, rim - 0.023),
-                            lamp,
-                        );
-                        b.glow(p, 0.68, tint, 0.31 + 0.27 * f.pulse);
-                    }
+                let lamp = mix(floor, tint, energy * (0.74 + rush * 0.18));
+                let bay = lining::Bay {
+                    start: near,
+                    along: far - near,
+                    left: a,
+                    across: h - a,
+                    radius: rim,
+                    gap,
+                    floor,
+                    tint,
+                    lamp,
+                    relief,
+                    detail,
+                    pulse: 0.64 * f.pulse + 0.36 * rush,
+                    lane: j,
+                    beat: k,
+                };
+                if (d >= 1. && rim < 5.) || bay.visible(camera) {
+                    bay.draw(b);
                 }
             }
             if d < -3.8 {
@@ -358,7 +320,13 @@ impl Field {
             }
             let (count, amplitude) = WAVES[band];
             let near_wave = 1. - smooth((d - 6.) / 12.);
-            let subdivisions = if d < 18. { (count * 4).max(48) } else { 48 };
+            let subdivisions = if d < 8. && self.night < 0.92 {
+                (count * 8).clamp(80, 192)
+            } else if d < 18. {
+                (count * 4).max(48)
+            } else {
+                48
+            };
             let base = 3.54 + 0.37 * self.open + 3.8 * peel + self.night * 0.54;
             let width = (0.080 + 0.042 * rush + 0.027 * f.pulse) * (1. - self.night * 0.75);
             let amplitude = amplitude * near_wave * (0.83 + 0.30 * f.pulse + 0.22 * rush);
@@ -387,13 +355,13 @@ impl Field {
                     self.night,
                 );
                 let c = mix(c, RED, flash);
-                let core = mix(c, WHITE, focus * (0.26 + 0.27 * rush) * (1. - self.night));
+                let core = mix(c, WHITE, focus * (0.46 + 0.25 * rush) * (1. - self.night));
                 if halo && i % subdivisions.div_ceil(8) == 0 && i < subdivisions {
                     lights[i / subdivisions.div_ceil(8)] = (p, tint);
                 }
                 spoke = spoke * cos + vec3(-spoke.y, spoke.x, 0.) * sin;
                 (x, y) = (x * dc - y * ds, y * dc + x * ds);
-                let rim = n * width * if cols == 2 { 2.56 } else { 1. };
+                let rim = n * width * if cols == 2 { 2.56 } else { 1.14 };
                 [
                     (p - rim * 0.48, Vec3::ZERO, mix(c, NIGHT, 0.53)),
                     (p, Vec3::ZERO, core),

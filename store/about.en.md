@@ -10,7 +10,7 @@ On Home, press **Left / Right** or **L1 / R1** to choose a game. Press **A** to 
 
 - **Rhythm Battle** — Outscore the computer. The four lanes use L1, Left, A and R1. Hit paired notes together.
 - **Matter Run** — Try all four forms with the D-pad in the guide. Smash walls as an ice block, slide under pipes as a water drop, leap as a vapor cloud or discharge as a plasma orb. Each run starts as water. Press A to act on the beat.
-- **Spectrum Slide** — Steer a beam of light left and right to collect stars and slip through gaps in the gates.
+- **Spectrum Slide** — Steer a beam of light to collect stars and slip through gaps in the gates. Spectrum meters pulse to the beat as a nebula drifts past the windows.
 - **Penguin Party** — Follow the penguin in headphones. Step with L1 and R1, flap with Left and clap with A. Land your moves to bring more penguins onto the ice.
 
 ## Find a song at your pace

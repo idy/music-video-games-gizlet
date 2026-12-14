@@ -700,6 +700,12 @@ impl Batch {
     pub fn triangles(&self) -> usize {
         (self.indices.len() + self.additive.len()) / 3
     }
+    pub fn camera_matrix(&self, aspect: f32) -> Mat4 {
+        let view = Mat4::look_at_rh(self.eye, self.at, Vec3::Y);
+        let fy = 2. * ((self.fov.to_radians() * 0.5).tan() * (4. / 3. / aspect).max(1.)).atan();
+        Mat4::perspective_rh_gl(fy, aspect, 0.065, 340.) * view
+    }
+
     // raylib's cached FBO dimensions can outlive a browser resize. The UI
     // knows the live display size and the exact size of an artwork target.
     pub fn flush(&mut self, width: f32, height: f32) {
@@ -712,10 +718,7 @@ impl Batch {
             if self.v.is_empty() {
                 return;
             }
-            let view = Mat4::look_at_rh(self.eye, self.at, Vec3::Y);
-            let aspect = w as f32 / h as f32;
-            let fy = 2. * ((self.fov.to_radians() * 0.5).tan() * (4. / 3. / aspect).max(1.)).atan();
-            let m = Mat4::perspective_rh_gl(fy, aspect, 0.065, 340.) * view;
+            let m = self.camera_matrix(w as f32 / h as f32);
             let a = m.to_cols_array();
             let matrix = r::Matrix {
                 m0: a[0],

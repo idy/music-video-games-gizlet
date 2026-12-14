@@ -85,7 +85,7 @@ impl Session {
         match &self.mode {
             Mode::Duel(_, g) => g.draw(&f, b, run),
             Mode::Matter(g) => g.draw(&f, b, run),
-            Mode::Spectrum(g) => g.draw(&f, b, run),
+            Mode::Spectrum(g) => g.draw(&f, b, run, ui.w / ui.h.max(1.)),
             Mode::Penguin(g) => g.draw(&f, b, run),
         }
         let tris = b.triangles();
